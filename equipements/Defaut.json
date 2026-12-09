@@ -1,0 +1,46 @@
+{
+ "genre": "equipement",
+ "nom": "Defaut",
+ "titre": "Court-circuit a la terre (simulation)",
+ "description": "Court-circuit a la terre : une branche R-L d'impedance R + jX (pu). Il n'existe qu'en simulation, pose et retire par une manoeuvre (defaut puis elimination) : il n'a pas de point de fonctionnement, et le load flow ne le voit jamais. Son courant part de zero a l'instant du defaut. Ce n'est pas un equipement du catalogue.",
+ "classe": {
+  "constructeur": {"bus": ["bus"], "arguments": ["R", "X", "wb"]},
+  "catalogue": false,
+  "hors_catalogue": "un defaut n'est pas un equipement : il se pose et se retire par une manoeuvre en simulation (defaut puis elimination), sans point de fonctionnement",
+  "attributs_classe": {"passif": true, "model_name": "Defaut"}
+ },
+ "reglages": [
+  {"erreur": "{nom}: X = {X} ; il faut une inductance de defaut > 0", "si": "float(X) <= 0.0"}
+ ],
+ "parametres_modele": ["R", "X", "wb"],
+ "ports": [
+  {"nom": "t", "type": "AC"}
+ ],
+ "consignes": [],
+ "etats": [
+  {"nom": "i_d", "derivee": "(wb/X)*(vd_t - R*i_d + w_ref*X*i_q)"},
+  {"nom": "i_q", "derivee": "(wb/X)*(vq_t - R*i_q - w_ref*X*i_d)"}
+ ],
+ "algebriques": [],
+ "sorties": [
+  {"nom": "id_t", "expr": "-i_d"},
+  {"nom": "iq_t", "expr": "-i_q"},
+  {"nom": "p", "expr": "vd_t*i_d + vq_t*i_q"},
+  {"nom": "q", "expr": "vq_t*i_d - vd_t*i_q"}
+ ],
+ "initialisation": [
+  {"nom": "i_d", "expr": "0.0"},
+  {"nom": "i_q", "expr": "0.0"}
+ ],
+ "descriptions": {
+  "R": {"fr": "resistance du defaut [pu]", "en": "fault resistance [pu]"},
+  "X": {"fr": "reactance du defaut [pu]", "en": "fault reactance [pu]"},
+  "wb": {"fr": "pulsation de base du reseau, 2.pi.f0 [rad/s]", "en": "base angular frequency of the network, 2.pi.f0 [rad/s]"},
+  "i_d": {"fr": "courant de defaut, axe D [pu]", "en": "fault current, D axis [pu]"},
+  "i_q": {"fr": "courant de defaut, axe Q [pu]", "en": "fault current, Q axis [pu]"},
+  "id_t": {"fr": "courant injecte au bus (cote t), axe D, pu base reseau", "en": "current injected into the bus (side t), D axis, pu network base"},
+  "iq_t": {"fr": "courant injecte au bus (cote t), axe Q, pu base reseau", "en": "current injected into the bus (side t), Q axis, pu network base"},
+  "p": {"fr": "puissance active (mesure) [pu]", "en": "active power (measurement) [pu]"},
+  "q": {"fr": "puissance reactive (mesure) [pu]", "en": "reactive power (measurement) [pu]"}
+ }
+}

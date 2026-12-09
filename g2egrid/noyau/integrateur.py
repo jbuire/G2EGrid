@@ -134,7 +134,7 @@ def structure_dae(m) -> dict:
                 cable(r0, c0, nr, nc)
             ordre.append((k, nom))
 
-    cat = lambda L, t: np.concatenate(L).astype(t) if L else np.zeros(0, t)  # noqa: E731
+    cat = lambda L, t: np.concatenate(L).astype(t) if L else np.zeros(0, t)
     li, co = cat(lignes, np.int64), cat(colonnes, np.int64)
     so, po = cat(sources, np.int64), cat(poids, float)
     diag_u = ou + np.arange(nu)
@@ -361,8 +361,8 @@ def reinitialiser(m, x, z, u, uext, h: float = H_REINIT, iter_max: int = 20):
     tension ``Phi/pas`` qu'aucun reseau ne porte. Le pas retrograde compte :
     deux pas en avant decalent l'etat de ``2h`` a chaque reprise, et les
     basculements a repetition d'un limiteur verrouille amplifient ce
-    decalage jusqu'a changer la sequence -- un schema-bloc, dont le
-    retro-calcul a un mode vers 1e6 1/s, y est sensible des 1e-9 s. La
+    decalage jusqu'a changer la sequence -- un modele dont le retro-calcul
+    a un mode vers 1e6 1/s y est sensible des 1e-9 s. La
     tolerance porte sur ``x`` : la tension impulsive du premier pas ferait
     une tolerance relative a tout ``y`` bien trop lache sur les etats.
     """

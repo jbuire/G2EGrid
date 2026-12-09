@@ -1,0 +1,40 @@
+{
+ "genre": "equipement",
+ "nom": "DefautDC",
+ "titre": "Court-circuit pole a pole d'un noeud continu (simulation)",
+ "description": "Court-circuit pole a pole d'un noeud continu : une branche R-L de R et X (pu systeme, base du noeud), courant appele i, (X/wb).di/dt = v - R.i. Il n'existe qu'en simulation, pose et retire par une manoeuvre (defaut_dc puis elimination_dc), et son courant part de zero. Ce n'est pas un equipement du catalogue.",
+ "classe": {
+  "constructeur": {"bus": ["bus"], "arguments": ["R", "X", "wb"]},
+  "catalogue": false,
+  "hors_catalogue": "un defaut n'est pas un equipement : il se pose et se retire par une manoeuvre en simulation (defaut_dc puis elimination_dc), sans point de fonctionnement",
+  "attributs_classe": {"passif": true, "model_name": "DefautDC"}
+ },
+ "reglages": [
+  {"erreur": "{nom}: X = {X} ; il faut une inductance de defaut > 0", "si": "float(X) <= 0.0"},
+  {"erreur": "{nom}: R = {R} ; resistance de defaut negative", "si": "float(R) < 0.0"}
+ ],
+ "parametres_modele": ["R", "X", "wb"],
+ "ports": [
+  {"nom": "t", "type": "DC"}
+ ],
+ "consignes": [],
+ "etats": [
+  {"nom": "i", "derivee": "(wb/X)*(v_t - R*i)"}
+ ],
+ "algebriques": [],
+ "sorties": [
+  {"nom": "i_t", "expr": "-i"},
+  {"nom": "p", "expr": "v_t*i"}
+ ],
+ "initialisation": [
+  {"nom": "i", "expr": "0.0"}
+ ],
+ "descriptions": {
+  "R": {"fr": "resistance du defaut continu [pu]", "en": "DC fault resistance [pu]"},
+  "X": {"fr": "reactance wb.L du defaut continu [pu]", "en": "wb.L reactance of the DC fault [pu]"},
+  "wb": {"fr": "pulsation de base du reseau, 2.pi.f0 [rad/s]", "en": "base angular frequency of the network, 2.pi.f0 [rad/s]"},
+  "i": {"fr": "courant de defaut continu [pu]", "en": "DC fault current [pu]"},
+  "i_t": {"fr": "courant injecte au noeud continu (cote t) [pu]", "en": "current injected into the DC node (side t) [pu]"},
+  "p": {"fr": "puissance active (mesure) [pu]", "en": "active power (measurement) [pu]"}
+ }
+}

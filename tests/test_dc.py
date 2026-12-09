@@ -28,6 +28,7 @@ from g2egrid.elements import (
     GFM3DC,
     GFM4,
     GFM4DC,
+    GFM_DC_DEFAULT,
     IB,
     Branch,
     Bus,
@@ -38,7 +39,6 @@ from g2egrid.elements import (
     LineDC,
     SourceDC,
 )
-from g2egrid.elements.gfm import GFM_DC_DEFAULT
 from g2egrid.temporel import ModeleNonLineaire, _plan_mesures, mesures
 
 RACINE = pathlib.Path(__file__).resolve().parents[2]

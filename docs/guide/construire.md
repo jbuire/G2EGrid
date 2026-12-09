@@ -91,3 +91,13 @@ net.solve_equilibrium(pseudo_transitoire=True)   # recalage sur l'équilibre glo
 Le load flow attribue à chaque équipement la puissance qu'il injecte : les
 charges connaissent la leur, le reliquat du bus revient à l'unique générateur
 qui s'y trouve. Le détail est au chapitre {doc}`../manuel/02_principes`.
+
+Dans l'atelier, le point de fonctionnement d'un équipement se règle dans sa
+**fiche** (double-clic sur le schéma, section *Point de fonctionnement*) : le
+type de son bus et ses consignes pour une source, sa puissance pour une
+charge. Une charge R-L se règle par sa puissance P et Q : la fiche montre
+l'impédance qui la consomme à la tension du load flow,
+$R + jX = |V|^2/\overline{P + jQ}$, en pu et en ohms, et son inductance
+$L = X/(2\pi f_0)$. L'onglet **Point de fonctionnement** récapitule ces
+consignes pour tous les équipements, avec ce que le load flow en donne, et le
+calcule à son ouverture.

@@ -1,0 +1,32 @@
+{
+ "genre": "equations",
+ "nom": "source_tension",
+ "titre": "Source de tension derriere une impedance",
+ "description": "Une force electromotrice E a frequence fixe derriere R + jX : elle forme le reseau (elle donne l'angle et la pulsation de son repere). Le module et l'angle de E sont cales sur le load flow. Exemple d'equipement decrit en JSON (docs/guide/equipements_json.md).",
+ "load_flow": "PV",
+ "parametres": {
+  "R": 0.005,
+  "X": 0.1
+ },
+ "consignes": [
+  {"nom": "E_ref", "calee": true, "description": "module de la force electromotrice, cale sur le load flow [pu]", "description_en": "magnitude of the electromotive force, set from the load flow [pu]"},
+  {"nom": "delta_ref", "calee": true, "description": "angle de la force electromotrice dans le repere de la source, cale sur le load flow [rad]", "description_en": "angle of the electromotive force in the source frame, set from the load flow [rad]"},
+  {"nom": "w_set", "calee": false, "valeur": 1.0, "description": "pulsation imposee par la source [pu]", "description_en": "angular frequency imposed by the source [pu]"}
+ ],
+ "etats": [
+  {"nom": "i_d", "derivee": "i_q*w*wb + wb*(E_ref*cos(delta_ref + theta - theta_g) - R*i_d - vd)/X", "description": "courant de la source, axe D du repere global [pu, base Sn]", "description_en": "source current, D axis of the global frame [pu, base Sn]"},
+  {"nom": "i_q", "derivee": "-i_d*w*wb + wb*(E_ref*sin(delta_ref + theta - theta_g) - R*i_q - vq)/X", "description": "courant de la source, axe Q du repere global [pu, base Sn]", "description_en": "source current, Q axis of the global frame [pu, base Sn]"},
+  {"nom": "theta", "derivee": "wb*(w_set - w)", "description": "angle du repere de la source [rad]", "description_en": "angle of the source frame [rad]"}
+ ],
+ "algebriques": [],
+ "sorties": {
+  "id": "i_d*kS",
+  "iq": "i_q*kS",
+  "theta": "theta",
+  "w": "w_set"
+ },
+ "descriptions": {
+  "R": {"fr": "resistance interne de la source [pu, base Sn]", "en": "internal resistance of the source [pu, base Sn]"},
+  "X": {"fr": "reactance interne de la source [pu, base Sn]", "en": "internal reactance of the source [pu, base Sn]"}
+ }
+}

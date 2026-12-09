@@ -183,8 +183,8 @@ def _sauter_reexportations(app, what, name, obj, skip, options):
         parent = getattr(app.env, "temp_data", {}).get("autodoc:module")
         # tout PAQUET (g2egrid, g2egrid.elements, g2egrid_api.analyse...) : un nom
         # reexporte d'un sous-module n'est documente que la-bas. Sans cela,
-        # g2egrid.elements.turbo_alternateur (sous-module ET fonction
-        # reexportee) etait decrit deux fois.
+        # g2egrid.elements.lignes_arbre (sous-module dont les fonctions sont
+        # reexportees par le paquet) etait decrit deux fois.
         est_paquet = hasattr(sys.modules.get(parent or ""), "__path__")
         if parent and est_paquet and module != parent:
             return True

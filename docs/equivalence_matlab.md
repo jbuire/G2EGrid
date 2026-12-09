@@ -92,7 +92,8 @@ tau_VL=15 ms, tau_CL=0.1 ms, zeta=0.707` ; GFM3/4 ajoutent
 
 Défauts GFL (`GFL_DEFAULT`) : `R1_pu=0.015, L1_pu=0.1, C_pu=0.11, R2_pu=0.003,
 L2_pu=0.01, tau_CL=10 ms, tau_PL=tau_QL=0.1 s, tau_PLL=50 ms, zeta=0.7` ;
-GFL2 ajoute `Cdc_pu=0.2, Gdc_pu=17e-6, Tdc=1e-3, tau_VL=0.1 s`.
+GFL2 ajoute `Cdc_pu=2.0, Gdc_pu=17e-6, Tdc=1e-3, tau_VL=0.1 s` ; une station
+`GFL2DC` garde `Cdc_pu=0.2` (voir §F).
 
 Comme dans MATLAB, `Kpdc` de GFM3/GFM4/GFL2 est recalculé **au point de
 fonctionnement** (correction de la charge à puissance constante).
@@ -176,10 +177,13 @@ le load flow est une grandeur **au bus**. L'écart vaut la perte dans `R2`/`L2`
 (≈ 0,3 % de la puissance nominale avec les défauts). Le portage cale
 l'équilibre sur l'injection au bus, ce qui est cohérent avec le load flow.
 
-### §F — GFL2 : réglage DC instable au-delà de ~0,3 pu
+### §F — GFL2 : réglage DC instable au-delà de ~0,4 pu (corrigé)
 
-Avec les défauts portés à l'identique (`Cdc_pu = 0.2`, `tau_VL = 0.1 s`,
-`tau_CL = 10 ms`), le GFL2 seul est **instable à forte puissance** :
+**Corrigé (novembre 2026), dans `GFL2.m` comme dans `GFL2_DEFAULT` :
+`Cdc_pu = 2.0`.** Ce qui suit explique pourquoi.
+
+Avec les défauts d'origine (`Cdc_pu = 0.2`, `tau_VL = 0.1 s`,
+`tau_CL = 10 ms`), le GFL2 seul était **instable à forte puissance** :
 
 | P injecté | max Re(λ) du modèle élément, `Cdc=0.2` | `Cdc=1.0` |
 |---|---|---|
@@ -194,7 +198,30 @@ le rattraper est réglée à `1/tau_CL = 100 rad/s`. Le recalage CPL de `Kpdc`
 place le pôle voulu à `-3/tau_VL` **en supposant la boucle de courant
 instantanée** — hypothèse fausse ici. `Cdc_pu ≥ 1` (ou `tau_CL` plus court)
 règle le problème. Le commentaire de `GFL2.m` (« `Cdc_pu >= 0.2` requis »)
-signale déjà le sujet ; la valeur retenue n'est pas suffisante.
+signalait déjà le sujet ; la valeur retenue n'était pas suffisante.
+
+Le balayage du GFL2 seul (30 MVA au bout d'une ligne, bus infini) sur toute
+sa plage de fonctionnement tranche entre les valeurs possibles -- la plus
+grande partie réelle du spectre, en 1/s :
+
+| `Cdc_pu` | 0,5 pu, SCR 67 | 1 pu, SCR 67 | 1 pu, SCR 7 | 1 pu, SCR 3 |
+|---|---|---|---|---|
+| 0,2 (ancien défaut) | +68 | +342 | +154 | -- |
+| 1,0 | 0 | 0 | +5,6 | +20 |
+| 2,0 (défaut) | 0 | 0 | 0 | 0 |
+
+`1,0` laisse instable, en réseau faible à pleine puissance, un mode à 284 Hz
+(courants du réseau, tensions du filtre). `2,0` (constante de temps
+`Cdc/wb = 6,4 ms`) est stable de 0,05 à 1,1 pu pour un SCR de 3 à 67
+(`tests/test_gfl2_defauts.py`).
+
+Une station à **port continu** (`GFL2DC`, Python comme MATLAB) garde
+`Cdc_pu = 0.2` : c'est le condensateur qu'elle apporte à son nœud continu
+(`CDC_DEFAUT["T_GFL2s"]`, `Network.majCapacitesDC`), qui porte aussi les
+câbles et les condensateurs du réseau, et les réseaux continus du catalogue
+(CIGRE B4, `hvdc2t`, `cigre_mv_dc`...) sont réglés dessus. Aucun réseau du
+catalogue ne pose de GFL2 seul à son condensateur par défaut (`smib_gfl` règle
+le sien) : aucune valeur de référence ne bouge.
 
 ### §G — PSS : un réglage inadapté, pas une erreur de signe (FR-007)
 
@@ -232,7 +259,9 @@ mais les pages n'ont pas pu être relues. Les scripts V1
 
 #### La chaîne, telle qu'elle est écrite
 
-Identique, au caractère près, dans `sync_machine.py` (l. 238-256),
+Identique, au caractère près, dans `SynchronousMachine.json` (la chaîne du
+PSS : définitions `dDw1`, `dv1`, `dv2`, `dvpss` ; `sync_machine.py`, l. 238-256,
+avant le passage au JSON),
 `SM.m` (l. 312-341) et `symSG.m` de V1 (l. 89-101) :
 
 ```
@@ -284,7 +313,7 @@ Sur le SMIB du catalogue, PSS coupé, le mode local est à 1,6816 Hz
 ∠ +0,2°, et `Re(GEP·PSS) = −3,49` pu de couple par pu de vitesse : un
 amortissement **négatif**. Trois recoupements :
 
-- **Heffron-Phillips**, écrit à la main sans rien de g2egrid (modèle à un
+- **Heffron-Phillips**, écrit à la main sans rien de G2Egrid (modèle à un
   axe, bus infini, P = 0,9 pu sous 1,03 pu). On trouve K1 = 0,81, K2 = 1,07,
   K3 = 0,39, K6 = 0,49, et GEP(1,68 Hz) = 1,354 ∠ −91,4°. Le modèle complet
   donne −102,6° : l'écart de 11° vient des amortisseurs et du stator.
@@ -305,7 +334,7 @@ de vitesse est neutralisé des deux côtés : il n'a pas d'homologue dans la
 traduction. Côté ANDES, on a `EXST1` et `IEEEST`, voir
 `g2egrid/andes_croise.py`. La machine du catalogue ne peut pas servir ici :
 X''d = 0,230 ≠ X''q = 0,250, ce que le GENROU refuse, et `vers_andes` lève
-désormais une erreur. Le tableau donne ζ en %, ANDES / g2egrid :
+désormais une erreur. Le tableau donne ζ en %, ANDES / G2Egrid :
 
 | Cas | inter-zones | local 1 | local 2 | max \|Δf\| |
 |---|---|---|---|---|
@@ -320,7 +349,7 @@ désormais une erreur. Le tableau donne ζ en %, ANDES / g2egrid :
   inter-zones (0,6 Hz, où GEP ne retarde que d'environ 20°) et, inversé,
   tout déstabiliser. L'AVR et le PSS sont ainsi validés hors du jumeau
   MATLAB. Leur comportement est un fait du réglage, pas d'une implémentation
-  qui serait propre à G2ELIN.
+  qui serait propre à G2Egrid.
 - **Mode inter-zones** : l'écart va jusqu'à 1,7 point, au-delà du critère.
   Il vient de la **f.é.m. de vitesse** du stator. Le GENROU d'ANDES l'écrit
   sans la vitesse (`Flux0`), ce paquet avec (`wr·phi`), et l'AVR l'amplifie,
@@ -399,7 +428,7 @@ le SMIB : négligeable sur le mode électromécanique (1,796 Hz dans les deux
 cas), l'impédance de la source étant très faible — mais les modes propres de
 la source, eux, passent de 0,1 à 31,4 s⁻¹.
 
-### §I — Centre de données : `core/datacenter/` ↔ `g2egrid.elements.datacenter`
+### §I — Centre de données : `core/datacenter/` ↔ `equipements/{RedresseurDiode,OnduleurVF,BatterieDCDC,ChargeACPref}.json`
 
 Les blocs élémentaires MATLAB (`RedresseurDiode`, `OnduleurVF`, `ChargeIT`,
 `BatterieDCDC`, `TransfoRL`, `CondensateurAC/DC`) portent les équations

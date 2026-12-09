@@ -1,16 +1,16 @@
 """Impedance virtuelle des GFM (``Rv_pu``, ``Lv_pu``, ``zv_dyn``) : equilibre
-analytique exact pour toutes les variantes, egalite moteur / schema-bloc, et
+analytique exact pour toutes les variantes, egalite natif / modele a
+equations, et
 le cas d'usage -- un GFM a statisme du 2e ordre, instable face a un reseau
 fort, stabilise par une inductance virtuelle dynamique ; la forme quasi
 statique, elle, destabilise la boucle de tension."""
 
 import numpy as np
 import pytest
-
-from g2egrid.blocs import schema_gfm
 from g2egrid.catalogue import charger
-from g2egrid.elements.gfm import GFM_DEFAULT, _GFMBase
 from g2egrid.tables import Tables, assembler
+
+from g2egrid.elements import GFM_DEFAULT, _GFMBase, modele_json
 
 TOUTES = ("T_GFM1s", "T_GFM2s", "T_GFM3s", "T_GFM4s")
 ZV = dict(Lv_pu=0.1, Rv_pu=0.02)
@@ -128,10 +128,9 @@ def test_sur_reseau_faible_l_inductance_virtuelle_ne_gene_pas():
     assert sans.real < 0 and avec.real < 0
 
 
-# ------------------------------------------------- moteur = schema-bloc
-def _reseau_gfm(element: str, reglages: dict) -> Tables:
-    """Bus infini, ligne, GFM de 10 MVA a 8 MW au bus 2 : le GFM2 du moteur,
-    ou le meme en schema-bloc (cf. tests/test_blocs.py)."""
+# ------------------------------------------- natif = modele a equations
+def _reseau_gfm(reglages: dict) -> Tables:
+    """Bus infini, ligne, GFM2 de 10 MVA a 8 MW au bus 2."""
     t = Tables(
         Y_DER=[
             (1, 1, 20e3, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0),
@@ -140,27 +139,31 @@ def _reseau_gfm(element: str, reglages: dict) -> Tables:
         T_Lines_pu=[(1, 1, 2, 1.0, 0.01, 0.15, 0.0, 20e3, 100e6)],
         T_IBs=[(1, 1, 1e9, 1.0, 0.0, 0.001, 0.01)],
     )
-    noms = {"Rv_pu": "Rv", "Lv_pu": "Lv", "zv_dyn": "zv_dyn"}
-    if element == "blocs":
-        t.T_Blocs = [(1, 2, "gfm", 10e6)]
-        t.MODELES_BLOCS = {
-            "gfm": schema_gfm(**{noms[k]: v for k, v in reglages.items()})
-        }
-    else:
-        t.T_GFM2s = [(1, 2, 10e6, 40e3)]
-        t.GFM_PARAMS = dict(reglages)
+    t.T_GFM2s = [(1, 2, 10e6, 40e3)]
+    t.GFM_PARAMS = dict(reglages)
     return t
 
 
+def _spectre_net(t: Tables) -> np.ndarray:
+    net = assembler(t)
+    net.run_loadflow()
+    net.solve_equilibrium()
+    lam = np.linalg.eigvals(net.build_state_space().A)
+    return np.sort_complex(lam[np.abs(lam) > 1e-6])
+
+
 @pytest.mark.parametrize("zv_dyn", [1.0, 0.0])
-def test_gfm_en_blocs_egale_gfm2_avec_impedance_virtuelle(zv_dyn):
-    spectres = []
-    for element in ("moteur", "blocs"):
-        net = assembler(_reseau_gfm(element, dict(ZV, zv_dyn=zv_dyn)))
-        net.run_loadflow()
-        net.solve_equilibrium()
-        lam = np.linalg.eigvals(net.build_state_space().A)
-        spectres.append(np.sort_complex(lam[np.abs(lam) > 1e-6]))
-    a, b = spectres
+def test_modele_a_equations_egale_gfm2_avec_impedance_virtuelle(zv_dyn):
+    """Le GFM2 natif et son modele a equations (ses parametres, impedance
+    virtuelle comprise) au meme endroit : memes valeurs propres."""
+    t = _reseau_gfm(dict(ZV, zv_dyn=zv_dyn))
+    a = _spectre_net(t)
+    gfm = next(e for e in assembler(t).all_elements if isinstance(e, _GFMBase))
+    modele = modele_json.equations_depuis_instance(gfm)
+    assert modele["parametres"]["Lv_pu"] == ZV["Lv_pu"]
+    t.T_GFM2s = []
+    t.T_Blocs = [(1, 2, "gfm", 10e6)]
+    t.MODELES_BLOCS = {"gfm": modele}
+    b = _spectre_net(t)
     assert a.size == b.size
     assert np.max(np.abs(a - b) / np.maximum(1.0, np.abs(a))) < 1e-7

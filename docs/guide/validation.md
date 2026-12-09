@@ -28,7 +28,7 @@ architecture, mêmes choix de modélisation. {mod}`g2egrid.validation.andes_croi
 le paquet à un outil **indépendant**, [ANDES](https://github.com/CURENT/andes),
 sur le réseau à deux zones de Kundur (exemple 12.6).
 
-| | ANDES (GENROU) | g2egrid (Park) | écart |
+| | ANDES (GENROU) | G2Egrid (Park) | écart |
 |---|---|---|---|
 | Load flow | | | 6e-7 pu, 2e-6 rad |
 | Mode inter-zones | 0,5427 Hz, ζ 3,62 % | 0,5427 Hz, ζ 3,97 % | 0,35 point |

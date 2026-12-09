@@ -64,6 +64,9 @@ input[type="number"] { width: 92px; }
 
 nav {
   display: flex;
+  /* fenetre etroite : les onglets passent a la ligne, au lieu d'elargir la
+     page au-dela de l'ecran */
+  flex-wrap: wrap;
   gap: 2px;
   padding: 0 16px;
   background: var(--carte);
@@ -193,6 +196,7 @@ td.faible { color: #b8620f; font-weight: 600; }
 button.petit { font-size: 11px; padding: 1px 7px; margin-left: 6px; }
 textarea.code { width: 100%; height: 420px; font-size: 12px; white-space: pre; }
 .etiquette.transit { fill: #2a7a4b; font-weight: 600; }
+.etiquette.puissance { font-size: 9px; fill: #475467; }
 .prereglage { font-size: 12px; }
 
 .case-service { display: flex; align-items: center; gap: 6px; font-weight: 600; margin: 6px 0 8px; }
@@ -288,91 +292,32 @@ body.fiche-ouverte { overflow: hidden; }
 }
 .fiche-tete h2 { margin: 0; font-size: 18px; }
 .fiche-page h3 { margin: 20px 0 6px; font-size: 15px; color: var(--accent); }
-.fiche-schema { overflow-x: auto; border: 1px solid var(--bord); border-radius: 6px; background: #fff; padding: 6px; }
-.fiche-svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
-.fiche-svg .fil, .fiche-svg .comp-l { stroke: var(--texte); stroke-width: 1.6; fill: none; }
-.fiche-svg .comp { stroke: var(--texte); stroke-width: 1.6; fill: #fff; }
-.fiche-svg .plaque { stroke: var(--texte); stroke-width: 3; }
-.fiche-svg .barre { stroke: var(--texte); stroke-width: 6; }
-.fiche-svg .barre-dc { stroke: #7a3e9d; }
-.fiche-svg .conv { stroke: var(--accent); stroke-width: 2; fill: var(--accent-clair); }
-.fiche-svg .sm { stroke: var(--accent); fill: #fff; stroke-width: 1.2; }
-.fiche-svg .diag { stroke: var(--accent); stroke-width: 1.2; }
-.fiche-svg .fleche { stroke: var(--charge); stroke-width: 1.4; fill: none; }
-.fiche-svg text { font-size: 12px; fill: var(--texte); }
-.fiche-svg .fiche-signe { font-size: 16px; font-weight: 600; fill: var(--accent); }
-.fiche-svg .fiche-v { fill: var(--shunt); font-style: italic; }
-.fiche-svg .fiche-i { fill: var(--charge); font-style: italic; font-size: 11px; }
-.fiche-svg .cadre { stroke: var(--doux); stroke-width: 1.3; fill: #fff; }
-.fiche-svg .bloc-sync .cadre { fill: #eef6f1; stroke: var(--gfm); }
-.fiche-svg .bloc-ext .cadre { fill: var(--accent-clair); stroke: var(--accent); }
-.fiche-svg .bloc-lim .cadre { fill: #fdf3e1; stroke: var(--gfl); }
-.fiche-svg .bloc-cour .cadre { fill: #f3eefa; stroke: var(--ib); }
-.fiche-svg .bloc-ond .cadre { fill: #f2f4f7; stroke: var(--texte); }
-.fiche-svg .bloc-dc .cadre { fill: #f6effa; stroke: #7a3e9d; }
-.fiche-svg .bloc-mes .cadre { fill: #eef7fb; stroke: var(--shunt); }
-.fiche-svg .titre-bloc { font-weight: 600; font-size: 12px; }
-.fiche-svg .sous-bloc { font-size: 10.5px; fill: var(--doux); }
-.fiche-svg .es { font-size: 12px; font-style: italic; fill: var(--doux); }
-.fiche-svg .lien { stroke: var(--texte); stroke-width: 1.2; fill: none; }
-.fiche-svg .signal { font-size: 10.5px; font-style: italic; fill: var(--accent); }
-.fiche-hyp { font-size: 12px; }
-.fiche-bloc { margin: 10px 0 14px; padding: 6px 12px 8px; border-left: 3px solid var(--accent-clair); }
-.fiche-bloc h4 { margin: 4px 0; font-size: 14px; }
-.fiche-bloc > p { margin: 2px 0 6px; font-size: 12px; }
-.fiche-eq { display: flex; align-items: center; gap: 12px; justify-content: space-between; padding: 2px 0; border-bottom: 1px dashed #eef0f4; }
-.fiche-math { overflow-x: auto; flex: 1; }
-.fiche-math math { display: inline-block; math-style: normal; font-size: 16px; margin: 4px 0; }
-.fiche-genre { font-size: 11px; color: var(--doux); white-space: nowrap; }
-.fiche-def .fiche-genre { color: var(--gfl); }
-.fiche-etat .fiche-genre { color: var(--accent); font-weight: 600; }
-.fiche-table { border-collapse: collapse; font-size: 13px; margin-top: 6px; }
-.fiche-table td { padding: 2px 10px; border-bottom: 1px solid #eef0f4; }
-/* schemas-blocs d'automatique */
-.schema-bloc .somme { fill: #fff; stroke: var(--texte); stroke-width: 1.4; }
-.schema-bloc .croix { stroke: var(--texte); stroke-width: 1.1; fill: none; }
-.schema-bloc .noeud { fill: var(--texte); }
-.schema-bloc .bloc-tf { fill: #fff; stroke: var(--texte); stroke-width: 1.4; }
-.schema-bloc .tf-pi { fill: var(--accent-clair); stroke: var(--accent); }
-.schema-bloc .tf-int { fill: #eef6f1; stroke: var(--gfm); }
-.schema-bloc .tf-proc { fill: #f2f4f7; stroke: var(--doux); stroke-dasharray: 4 2; }
-.schema-bloc .tf-mes { fill: #eef7fb; stroke: var(--shunt); }
-.schema-bloc .tf-cour { fill: #f3eefa; stroke: var(--ib); }
-.schema-bloc .barre-frac { stroke: var(--texte); stroke-width: 1; }
-.schema-bloc .tf { font-size: 13px; font-style: italic; }
-.schema-bloc .signe { font-size: 13px; font-weight: 700; fill: var(--charge); }
-.schema-bloc .es { font-size: 12.5px; font-style: italic; fill: var(--texte); }
-.schema-bloc .signal { font-size: 11.5px; font-style: italic; fill: var(--accent); }
-
-/* --- onglet Blocs : l'editeur de schemas-blocs ------------------------- */
-.blocs-espace { display: grid; grid-template-columns: 170px 1fr 300px; gap: 12px; align-items: start; }
-.blocs-palette { display: flex; flex-direction: column; gap: 4px; }
-.blocs-palette button { text-align: left; font-size: 12px; }
-.blocs-groupe { font-weight: 600; color: var(--doux); margin-top: 8px; font-size: 12px; }
-#blocs-svg {
-  width: 100%; height: auto; background: #fff; border: 1px solid var(--bord); border-radius: 6px;
-  background-image: radial-gradient(#e4e7ec 1px, transparent 1px); background-size: 20px 20px;
-  user-select: none;
-}
-#blocs-svg .bloc { cursor: move; }
-#blocs-svg .bloc-port-sortie { cursor: crosshair; }
-#blocs-svg .bloc-lien { cursor: pointer; }
-.bloc-texte { font-family: "Cambria Math", "STIX Two Math", serif; pointer-events: none; }
-.bloc-nom-port { pointer-events: none; font-family: system-ui, sans-serif; }
-.blocs-champ { display: flex; justify-content: space-between; gap: 8px; margin: 4px 0; }
-.blocs-param { display: flex; gap: 6px; align-items: center; margin: 3px 0; }
-.blocs-param code { min-width: 4em; }
-.blocs-aide { font-size: 12px; }
-.blocs-ariane { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; margin-bottom: 6px; font-size: 13px; }
-.ariane-pas { background: none; border: none; padding: 2px 6px; color: var(--accent); cursor: pointer; border-radius: 4px; }
-.ariane-pas:hover { background: var(--fond); }
-.ariane-pas.actif { color: var(--texte); font-weight: 600; cursor: default; }
-.blocs-biblio { margin-bottom: 10px; }
-.blocs-biblio .blocs-param code { min-width: 10em; }
-#blocs-svg .bloc-sous-systeme { cursor: pointer; }
-.btn-en-blocs { margin: 4px 4px 4px 0; }
-.fiche-en-blocs, .bloc-en-blocs { margin: 8px 0; }
-.blocs-eq { background: var(--fond); border: 1px solid var(--bord); border-radius: 6px; padding: 8px; white-space: pre-wrap; }
+.fiche-info { margin: 0 0 8px; }
+.fiche-table { border-collapse: collapse; font-size: 13px; margin-top: 6px; width: 100%; }
+.fiche-table th { text-align: left; font-size: 12px; color: var(--doux); font-weight: 600; padding: 2px 10px; border-bottom: 1px solid var(--bord); }
+.fiche-table td { padding: 2px 10px; border-bottom: 1px solid #eef0f4; vertical-align: middle; text-align: left; }
+.fiche-table th { text-align: left; position: static; }
+.fiche-table td.fiche-desc { white-space: normal; }
+.fiche-table math { display: inline-block; math-style: normal; font-size: 15px; }
+.fiche-sym { width: 1%; white-space: nowrap; }
+.fiche-desc { font-size: 12.5px; }
+.fiche-params input { width: 110px; }
+.fiche-params tr.param-modifie input, .fiche-params tr.param-modifie .fiche-fige { font-weight: 700; }
+.fiche-params tr.param-modifie td.mono:first-of-type { font-weight: 700; }
+.fiche-fige { color: var(--doux); cursor: help; }
+.fiche-note { font-size: 12px; margin: 4px 0 0; }
+/* le point de fonctionnement : ce qui le fixe (champs), ce que le load flow en donne */
+.fiche-point-champs input, .fiche-point-champs select { width: 130px; }
+.fiche-point-titre { font-size: 13px; font-weight: 600; margin: 8px 0 2px; }
+.fiche-point-valeurs { font-size: 13px; margin: 2px 0 6px; padding-left: 18px; }
+.fiche-point input[disabled], .fiche-point select[disabled],
+.recap-point input[disabled], .recap-point select[disabled] { opacity: 0.45; }
+.recap-point select { max-width: 120px; }
+.fiche-parametres, .fiche-symboles { margin-top: 10px; }
+.eq-lecture { font-size: 12px; }
+/* --- catalogue : modifier un equipement ------------------------------ */
+.cat-json { width: 100%; font-size: 12px; line-height: 1.35; box-sizing: border-box; }
+#cat-edition .formulaire button.actif { font-weight: 700; }
 
 /* --- puissance de court-circuit --------------------------------------- */
 .legende-scc { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; margin-top: 4px; }
@@ -435,3 +380,59 @@ tr.sortie td { color: var(--doux); }
 .langue button:first-child { border-radius: 4px 0 0 4px; }
 .langue button:last-child { border-radius: 0 4px 4px 0; border-left: 0; }
 .langue button.actif { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+/* --- onglet Temporel : graphes a gauche, variables a droite ------------ */
+.temporel-espace { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 12px; align-items: start; }
+.temporel-variables {
+  position: sticky; top: 8px; max-height: calc(100vh - 24px); overflow-y: auto;
+  background: var(--carte); border: 1px solid var(--bord); border-radius: 8px; padding: 8px 10px;
+}
+.temporel-variables h3 { margin: 2px 0 6px; font-size: 14px; }
+.temporel-variables #var-filtre { width: 100%; box-sizing: border-box; margin-bottom: 6px; }
+.var-groupe > summary { font-weight: 600; cursor: pointer; margin: 4px 0; }
+.var-ligne { display: flex; align-items: center; gap: 4px; font-size: 12.5px; padding: 1px 0; white-space: nowrap; }
+.var-ligne .mono { overflow: hidden; text-overflow: ellipsis; }
+.var-ligne.var-tracee .mono { font-weight: 600; }
+.var-ligne select.var-graphe { font-size: 11px; padding: 0 2px; margin-left: auto; }
+#graphes-temporel { display: grid; grid-template-columns: 1fr; gap: 12px; }
+.graphe-temporel { cursor: pointer; border: 2px solid transparent; }
+.graphe-temporel.actif { border-color: var(--accent); }
+.graphe-tete { display: flex; align-items: center; justify-content: space-between; }
+.graphe-tete h2 { margin: 0; }
+.graphe-legende { flex-wrap: wrap; }
+.unites-temporel { display: flex; align-items: center; gap: 6px; }
+.unites-temporel .etiquette-champ { font-size: 12px; color: var(--doux); }
+.var-manquantes { font-size: 12px; }
+@media (max-width: 900px) { .temporel-espace { grid-template-columns: 1fr; } .temporel-variables { position: static; max-height: none; } }
+
+/* --- onglet Catalogue ---------------------------------------------------- */
+.cat-creation { width: 430px; flex: none; }
+/* fenetre moyenne ou etroite : la carte de creation passe au-dessus de la
+   liste, qui prend toute la largeur */
+@media (max-width: 1200px) {
+  #onglet-catalogue > .rangee { flex-direction: column; align-items: stretch; }
+  #onglet-catalogue .cat-creation { width: auto; }
+  #onglet-catalogue .cat-creation .formulaire { max-width: 640px; }
+}
+/* le tableau ne sort jamais de sa carte : au pire, il defile dedans */
+#cat-liste { overflow-x: auto; }
+.cat-table td { text-align: left; vertical-align: middle; white-space: normal; }
+.cat-table th { text-align: left; }
+.cat-table .cat-livre { font-size: 11px; }
+/* noms sans espace : ils passent a la ligne a leurs <wbr> (nomCoupable),
+   et un morceau trop long pour sa case se coupe ou il faut ; le chemin du
+   fichier livre, en petit, se coupe n'importe ou */
+.cat-table .mono { overflow-wrap: break-word; }
+.cat-table .cat-livre { overflow-wrap: anywhere; }
+.cat-table .cat-date span { white-space: nowrap; }
+.cat-actions button { display: block; width: 100%; margin: 2px 0; white-space: nowrap; }
+/* la liste des modeles natifs a des libelles longs (« Formeur de reseau,
+   statisme du 2e ordre et bus continu · GFM4 ») : elle prend sa propre ligne
+   et la largeur de sa carte, au lieu de s'elargir au plus long et d'en
+   deborder */
+#onglet-catalogue .formulaire > div { min-width: 0; max-width: 100%; }
+#onglet-catalogue .cat-natif-ligne { flex: 1 1 100%; }
+#cat-natif { width: 100%; max-width: 100%; text-overflow: ellipsis; }
+.cat-table .cat-erreur { font-size: 12px; margin-top: 4px; }
+.cat-actions { white-space: nowrap; }
+#palette-catalogue button { font-family: var(--mono, monospace); overflow-wrap: break-word; }

@@ -1,11 +1,11 @@
-# Bienvenue dans la documentation de g2egrid
+# Bienvenue dans la documentation de G2Egrid
 
 ```{image} _static/banniere.svg
-:alt: g2egrid
+:alt: G2Egrid
 :width: 100%
 ```
 
-**g2egrid** est un outil d'analyse petit-signal et de simulation temporelle des
+**G2Egrid** est un outil d'analyse petit-signal et de simulation temporelle des
 réseaux électriques à machines synchrones et à convertisseurs. Il construit un
 réseau de machines, de convertisseurs grid-forming et grid-following, de bus
 infinis, de lignes, de transformateurs et de charges ; il en calcule le load
@@ -13,7 +13,8 @@ flow ; il linéarise le tout en **un seul modèle d'état en boucle fermée** po
 l'analyse modale (valeurs propres, participations, sensibilités, lieux des
 racines) ; et il intègre ce même modèle, non linéaire, dans le temps.
 
-C'est le portage Python de G2Elin, développé au G2Elab. Chaque équipement y
+C'est le portage Python de G2Elin (MATLAB), développé au G2Elab ; son paquet
+Python s'appelle `g2egrid`. Chaque équipement y
 déclare **une seule fois** son modèle algébro-différentiel en SymPy : les
 jacobiens sont dérivés analytiquement puis compilés, une fois par classe, et
 le réseau assemble ces modèles par une loi des nœuds exacte. Les modèles sont
@@ -65,7 +66,7 @@ Ce qu'on peut faire avec :
 Un exemple court et exécutable pour **chaque** fonctionnalité :
 {doc}`exemples`.
 
-g2egrid s'utilise comme bibliothèque Python, depuis les notebooks, ou dans
+G2Egrid s'utilise comme bibliothèque Python, depuis les notebooks, ou dans
 l'atelier web. Pour commencer : {doc}`prise_en_main/installation`, puis
 {doc}`prise_en_main/premier_reseau`.
 
@@ -78,7 +79,7 @@ flowchart TD
         CAT["catalogue<br/>réseaux de test"]
         DISJ["disjoncteurs · zones"]
     end
-    subgraph Noyau["Noyau g2egrid"]
+    subgraph Noyau["Noyau G2Egrid"]
         EL["elements<br/>SM, GFM, GFL, IB, lignes, charges"]
         SYM["symbolic<br/>SymPy → jacobiens compilés"]
         NET["network<br/>load flow, équilibre, câblage LFT"]
@@ -221,7 +222,7 @@ guide/nucleaire
 guide/interoperabilite
 guide/automatiser
 guide/ajouter_un_equipement
-guide/schemas_blocs
+guide/equipements_json
 guide/equations_modifiables
 ```
 

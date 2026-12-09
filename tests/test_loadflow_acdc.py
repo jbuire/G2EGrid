@@ -40,21 +40,8 @@ import pathlib
 
 import numpy as np
 import pytest
-
-from g2egrid import Network
 from g2egrid.catalogue import RESEAUX, charger
 from g2egrid.element import InitContext
-from g2egrid.elements import (
-    GFL2DC,
-    GFM3DC,
-    GFM4DC,
-    IB,
-    BusDC,
-    ChargeDC_P,
-    LineDC,
-    SourceDC,
-)
-from g2egrid.elements.mmc import MMC
 from g2egrid.loadflow import (
     DC_P,
     DC_SLACK,
@@ -71,6 +58,19 @@ from g2egrid.tables import (
     assembler,
     tables_depuis_json,
     tables_vers_json,
+)
+
+from g2egrid import Network
+from g2egrid.elements import (
+    GFL2DC,
+    GFM3DC,
+    GFM4DC,
+    IB,
+    MMC,
+    BusDC,
+    ChargeDC_P,
+    LineDC,
+    SourceDC,
 )
 from g2egrid.temporel import ModeleNonLineaire
 
@@ -127,7 +127,7 @@ def pertes_convertisseur(el, etats=None, vdc=None) -> float:
     R2-L2. La puissance qu'un VSC pose sur son BUS est donc celle du
     condensateur moins cette perte-la, et le bilan noeud-a-noeud la reclame.
 
-    Un :class:`~g2egrid.elements.mmc.MMC` n'a ni filtre LCL ni condensateur
+    Un :class:`~g2egrid.elements.MMC` n'a ni filtre LCL ni condensateur
     continu : ses pertes sont celles de ``R1`` cote alternatif et de ``Rdc``
     (bras) cote continu, ``kS.(R1.|is|^2 + Rdc.idc^2)``.
 

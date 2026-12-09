@@ -3,7 +3,7 @@
 Un modèle d'équipement porte toutes ses dynamiques : filtre, boucles de
 régulation, bus continu, statisme du second ordre... Pour une étude donnée,
 certaines sont inutiles, ou gênantes : trop rapides pour la question posée,
-ou tenues pour parfaitement régulées. g2egrid permet de les **supprimer** sans
+ou tenues pour parfaitement régulées. G2Egrid permet de les **supprimer** sans
 écrire un nouveau modèle.
 
 ## Deux façons de dire « cette dynamique vaut zéro »

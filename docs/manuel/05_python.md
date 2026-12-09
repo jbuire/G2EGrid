@@ -1,7 +1,7 @@
 <!-- Page GENEREE depuis documentation/chapitres/05_python.tex par docs/outils/latex_vers_myst.py : ne pas editer. -->
 
 (ch-python)=
-# Architecture du portage Python g2egrid
+# Architecture du portage Python G2Egrid (paquet g2egrid)
 Le paquet `g2egrid` reprend les modèles de V2 avec une architecture différente. Un équipement n'est plus une classe qui assemble ses propres matrices : c'est une *déclaration* de ses variables et de ses équations symboliques. Le noyau en dérive les jacobiennes, les compile en fonctions numériques une seule fois par classe, puis s'occupe de l'équilibre et de l'assemblage pour tous les équipements de la même façon.
 
 ## Organisation du paquet
@@ -17,7 +17,7 @@ Le paquet `g2egrid` reprend les modèles de V2 avec une architecture différente
 | `network.py` | classe `Network` (déclaration, $Y$-bus, load flow, équilibre, assemblage) et résultat `StateSpace` |
 | `frequence.py` | réponse fréquentielle d'un équipement : `reponse`, `admittance_dq`, `impedance_dq`, `axes_tension`, `gain` (chapitre {ref}`ch-sources`) |
 | `separation.py` | séparation transport / distribution : `separer`, `Separation.a_effectif`, `a_quasi_statique`, `modele_global`, `troncature_equilibree`, `reponse_indicielle` (chapitre {ref}`ch-td`) |
-| `elements/` | bibliothèque : `bus.py`, `branch.py`, `source.py`, `load.py`, `sync_machine.py`, `gfm.py`, `gfl.py` |
+| `elements/` | bibliothèque : le chargeur des équipements (`chargeur.py`, qui lit `g2egrid/equipements/*.json`), les nœuds (`bus.py`), le repère, les limiteurs et les fiches |
 :::
 
 (déclarer-un-équipement-la-classe-element)=

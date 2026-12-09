@@ -7,12 +7,13 @@ from __future__ import annotations
 import pathlib
 import re
 import tempfile
+
 from g2egrid.formats import notebook
 from g2egrid.formats.export import exporter, vers_matlab
 from g2egrid.reseau.tables import Tables
 from g2egrid.reseau.zones import Reseau
-from .catalogue_api import _reponse_reseau
 
+from .catalogue_api import _reponse_reseau
 
 # ------------------------------------------------------------------ exports
 #: Les trois sorties, et ce qu'elles valent. ``donnees`` est la cellule de
@@ -24,17 +25,17 @@ EXPORTS = ("donnees", "notebook", "matlab", "matpower")
 def exporter_vers(t: Tables, quoi: str) -> dict:
     """Le reseau dans l'un des trois formats, ET CE QU'IL Y PERD.
 
-    Le champ ``avertissements`` n'est pas un ornement. L'export ``.m`` laisse
-    en commentaire ce que ``buildFromMatrices`` ne sait pas prendre -- les
-    shunts, les charges a courant ou a puissance constante, les reglages fins
-    des machines : le fichier produit reste executable, mais il decrit un
-    reseau plus pauvre que celui qu'on a dessine. Avaler ces messages
-    donnerait un export qui a l'air complet et qui ne l'est pas, ce qui est
-    exactement la panne qu'on ne diagnostique pas.
+    Le champ ``avertissements`` n'est pas un ornement. L'export ``.m`` omet
+    ce que ``buildFromMatrices`` ne sait pas prendre -- les reglages fins des
+    machines, les elements a modele : le fichier produit reste executable,
+    mais il decrit un reseau plus pauvre que celui qu'on a dessine. Avaler ces
+    messages donnerait un export qui a l'air complet et qui ne l'est pas, ce
+    qui est exactement la panne qu'on ne diagnostique pas.
 
-    Le refus du continu, lui, n'est pas un avertissement mais une
-    ``ValueError`` de :func:`g2egrid.formats.export.vers_matlab` : un reseau ampute de
-    sa liaison continue n'est pas une approximation du reseau, c'est un autre
+    Ce que G2Elin V2 ne porte pas du continu (modes Vtheta et statismes,
+    MMC), lui, n'est pas un avertissement mais une ``ValueError`` de
+    :func:`g2egrid.formats.export.vers_matlab` : un reseau ampute de sa
+    commande continue n'est pas une approximation du reseau, c'est un autre
     reseau qui converge et qui ment. Elle remonte en 422 avec son message.
     """
     if quoi not in EXPORTS:

@@ -1,0 +1,28 @@
+{
+ "genre": "equations",
+ "nom": "charge_rl",
+ "titre": "Charge R-L (impedance constante)",
+ "description": "Charge a impedance constante : une resistance et une inductance en serie, dont le courant est un etat (repere dq global). Au load flow elle consomme P0, Q0 (pu de sa puissance nominale) ; R et X sont calees pour cela a la tension du load flow, puis restent fixes : en petit signal, la consommation varie comme le carre de la tension. Q0 > 0 (une inductance).",
+ "ports": [{"type": "AC"}],
+ "load_flow": {"type": "charge", "P": "kS*P0", "Q": "kS*Q0"},
+ "parametres": {
+  "P0": 0.8,
+  "Q0": 0.3
+ },
+ "consignes": [
+  {"nom": "R", "calee": true, "depart": 1.0, "description": "resistance serie, calee sur la consommation du load flow [pu, base Sn]", "description_en": "series resistance, set from the load flow consumption [pu, base Sn]"},
+  {"nom": "X", "calee": true, "depart": 0.3, "description": "reactance serie, calee sur la consommation du load flow [pu, base Sn]", "description_en": "series reactance, set from the load flow consumption [pu, base Sn]"}
+ ],
+ "etats": [
+  {"nom": "i_d", "derivee": "wb/X*(vd - R*i_d) + wb*w*i_q", "description": "courant appele, axe D du repere global [pu, base Sn]", "description_en": "drawn current, D axis of the global frame [pu, base Sn]"},
+  {"nom": "i_q", "derivee": "wb/X*(vq - R*i_q) - wb*w*i_d", "description": "courant appele, axe Q du repere global [pu, base Sn]", "description_en": "drawn current, Q axis of the global frame [pu, base Sn]"}
+ ],
+ "sorties": {
+  "id": "-kS*i_d",
+  "iq": "-kS*i_q"
+ },
+ "descriptions": {
+  "P0": {"fr": "puissance active consommee au load flow [pu, base Sn]", "en": "active power consumed at the load flow [pu, base Sn]"},
+  "Q0": {"fr": "puissance reactive consommee au load flow (> 0) [pu, base Sn]", "en": "reactive power consumed at the load flow (> 0) [pu, base Sn]"}
+ }
+}

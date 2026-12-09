@@ -65,14 +65,14 @@ import scipy.sparse.linalg as spla
 from scipy.integrate import solve_ivp
 from scipy.optimize import root
 
+from g2egrid.elements import Defaut, DefautDC
 from g2egrid.elements.bus import Bus, ResistiveBus
 from g2egrid.elements.limiteurs import DUREE_MIN_MODE, IMAX_BLOQUE
-from g2egrid.elements.load import Defaut, DefautDC
 from g2egrid.elements.repere import Repere
 from g2egrid.noyau.integrateur import integrer_bdf2, reinitialiser
 from g2egrid.noyau.limites import TOLERANCE as TOLERANCE_GARDE
-from g2egrid.reseau.network import Cablage, Network
 from g2egrid.noyau.progres import signaler
+from g2egrid.reseau.network import Cablage, Network
 
 __all__ = [
     "Courbe",
@@ -504,7 +504,7 @@ def protections_dc(
       decroche. Les stations HVDC, elles, tiennent le creux et le rebond qui
       suivent un blocage voisin.
     """
-    from g2egrid.elements.branch import LineDC
+    from g2egrid.elements import LineDC
 
     cables = [el for el in net.elements if isinstance(el, LineDC)]
     i0 = {
@@ -569,8 +569,7 @@ def protections_ac(
     interrupteurs se bloquent, le filtre reste en place). ``familles`` :
     ``"GFL"``, ``"GFM"`` ; ``cibles`` restreint a des equipements nommes.
     """
-    from g2egrid.elements.gfl import _GFLBase
-    from g2egrid.elements.gfm import _GFMBase
+    from g2egrid.elements import _GFLBase, _GFMBase
 
     classes = {"GFL": _GFLBase, "GFM": _GFMBase}
     inconnues = [f for f in familles if f not in classes]

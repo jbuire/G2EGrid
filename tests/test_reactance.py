@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
+import g2egrid.catalogue as cat
 import numpy as np
 import pytest
-
-import g2egrid.catalogue as cat
-from g2egrid.elements import ReactanceShunt
-from g2egrid.elements.load import RAPPORT_XR_REACTANCE
 from g2egrid.tables import assembler
+
+from g2egrid.elements import RAPPORT_XR_REACTANCE, ReactanceShunt
 from g2egrid.temporel import ModeleNonLineaire
 
 

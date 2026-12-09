@@ -5,10 +5,11 @@ Partie de :mod:`g2egrid_api.analyse` (ancien ``analyse.py``, decoupe le 2026-10-
 from __future__ import annotations
 
 import g2egrid.reseau.catalogue
-from g2egrid.formats.export import exporter
 from g2egrid.analyse.comparaison import comparer as comparer_versions
+from g2egrid.formats.export import exporter
 from g2egrid.reseau.tables import TABLES, Tables
 from g2egrid.reseau.zones import aplatir
+
 from .fichiers_reseaux import _reseau_depuis
 
 
@@ -35,7 +36,7 @@ def comparer(a: dict, b: dict, f_max: float | None = None) -> dict:
     def garder(f):
         return f_max is None or f <= f_max
 
-    paire = lambda m: {  # noqa: E731
+    paire = lambda m: {
         "f_a": m.f_a,
         "zeta_a": m.zeta_a,
         "f_b": m.f_b,
@@ -50,14 +51,14 @@ def comparer(a: dict, b: dict, f_max: float | None = None) -> dict:
         "dominant_b": m.dominant_b,
         "degrade": m.degrade,
     }
-    seul = lambda m: {  # noqa: E731
+    seul = lambda m: {
         "f": m.f,
         "zeta": m.zeta,
         "re": m.lam.real,
         "im": m.lam.imag,
         "dominant": m.dominant,
     }
-    brut = lambda v: v if isinstance(v, (int, float, str, type(None))) else str(v)  # noqa: E731
+    brut = lambda v: v if isinstance(v, (int, float, str, type(None))) else str(v)
     return {
         "noms": [ta.nom, tb.nom],
         "n_etats": list(c.n_etats),
@@ -150,3 +151,22 @@ def code_python(reseau: dict, nom_catalogue: str | None = None) -> dict:
             "# im = a.impact()",
         ]
     return {"python": "\n".join(entete + corps) + "\n"}
+
+
+def code_matlab(reseau: dict) -> dict:
+    """Le script G2Elin V2 (MATLAB) qui reprend le reseau du constructeur :
+    ``{"matlab", "avertissements", "fichier"}``. Il suit le gabarit des
+    scripts de ``matlab/G2Elin_V2/reseaux_test`` ; voir
+    :mod:`g2egrid.formats.script_matlab`. Un reseau dont la partie continue a
+    ce que G2Elin V2 ne porte pas encore (modes Vtheta et statismes, MMC) est
+    refuse (``ValueError``, une 422)."""
+    from g2egrid.formats.export import _nom_fonction
+    from g2egrid.formats.script_matlab import script_matlab
+
+    t = aplatir(_reseau_depuis(reseau))
+    source, avertissements = script_matlab(t)
+    return {
+        "matlab": source,
+        "avertissements": avertissements,
+        "fichier": f"{_nom_fonction(t.nom)}_script.m",
+    }

@@ -7,12 +7,13 @@ edition (FR-052).
   les elements assembles (equipements, branches, noeuds), avec ce qui se peut
   modifier et pourquoi le reste ne se peut pas ;
 * :func:`modele_element` : le modele a equations
-  (:mod:`g2egrid.elements.blocs_equations`) d'UN element ;
+  (:mod:`g2egrid.elements.modele_json`) d'UN element ;
 * :func:`modifier_equation`, :func:`ajouter_equation`,
   :func:`supprimer_equation`, :func:`modifier_parametre` : l'edition, qui
   rend de NOUVELLES tables (les tables recues ne bougent jamais, un refus non
   plus) ;
-* :func:`revenir_au_natif` : l'element retrouve sa ligne d'origine.
+* :func:`revenir_au_natif` : l'element retrouve sa ligne d'origine (ou ses
+  equations natives, s'il a ete modifie sur place).
 
 COMMENT UN ELEMENT NATIF EST MODIFIE -- il est d'abord REMPLACE par son modele
 a equations, ecrit avec SES parametres (ceux de la ligne de table et de
@@ -28,11 +29,19 @@ elle est la consommation du bus. Elle est remplacee comme dans FR-051 : sa
 puissance est declaree en generation negative au meme bus (meme injection
 nette pour le load flow) avant d'y poser l'element a equations.
 
+LES EQUIPEMENTS MODIFIES SUR PLACE -- un convertisseur raccorde a un bus
+continu (``GFM3DC``, ``GFM4DC``, ``GFL2DC``, ``MMC``), un convertisseur DC/DC,
+une charge continue, une reactance shunt ne passent pas dans ``T_Blocs`` : sa
+ligne dit ce que ``T_Blocs`` ne sait pas dire (bus continu, mode de la station,
+admittance du Y-bus). Il garde donc sa ligne, et ses equations modifiees vont
+dans ``Tables.EQUATIONS_PAR_ELEMENT`` (:mod:`g2egrid.elements.surcharge`) ; ses
+parametres se reglent dans ``PARAMS_PAR_ELEMENT``, comme dans sa fiche.
+
 CE QUI NE SE MODIFIE PAS (et la raison s'affiche) : les noeuds (loi des
-noeuds, capacite du bus), les branches (deux ports alternatifs), les
-elements a port continu, les condensateurs et reactances shunt (admittances du
-Y-bus). Un element ouvert par un disjoncteur ou cite par ``SIMPLIFICATIONS``
-n'est pas remplace non plus : le message dit lequel.
+noeuds, capacite du bus) et les branches (deux ports : lignes,
+transformateurs, cables continus), dont les equations sont celles du reseau.
+Un element ouvert par un disjoncteur ou cite par ``SIMPLIFICATIONS`` n'est pas
+remplace dans ``T_Blocs`` non plus : le message dit lequel.
 """
 
 from __future__ import annotations
@@ -43,26 +52,28 @@ from typing import Any
 
 import sympy as sp
 
-from g2egrid.elements.blocs import SchemaInvalide, compiler
-from g2egrid.elements.blocs_equations import (
+from g2egrid.elements.bus import Bus
+from g2egrid.elements.modele import SchemaInvalide
+from g2egrid.elements.modele_json import (
     _Imprimeur,
     ajouter_equation_modele,
     compiler_equations,
     equations_depuis_instance,
-    equations_depuis_schema,
     est_modele_equations,
     lignes_modele,
     modifier_equation_modele,
     modifier_parametre_modele,
     supprimer_equation_modele,
 )
-from g2egrid.elements.bus import Bus
+from g2egrid.elements.surcharge import compiler_surcharge, est_surcharge
 from g2egrid.noyau.element import Element
-from g2egrid.reseau.tables import TABLES, Tables, assembler
+from g2egrid.reseau.noms import ligne_portee, noms_element
+from g2egrid.reseau.tables import PARAMS_RESEAU, TABLES, Tables, assembler
 
 __all__ = [
     "MODIFIABLES",
     "ajouter_equation",
+    "equations_lisibles",
     "equations_reseau",
     "modele_element",
     "modifier_equation",
@@ -71,6 +82,7 @@ __all__ = [
     "remplacer_par_modele",
     "retour_au_natif",
     "revenir_au_natif",
+    "se_modifie_en_place",
     "supprimer_equation",
 ]
 
@@ -89,10 +101,6 @@ MODIFIABLES = (
     "T_Blocs",
 )
 _RAISONS_TABLE = {
-    "T_Shunts": (
-        "reactance ou condensateur shunt : une admittance du Y-bus, sans "
-        "equation dynamique de l'equipement a modifier"
-    ),
     "T_Lines_SI": "branche a deux ports alternatifs : equations imposees par le reseau",
     "T_Lines_pu": "branche a deux ports alternatifs : equations imposees par le reseau",
     "T_Transfos": "branche a deux ports alternatifs : equations imposees par le reseau",
@@ -100,41 +108,6 @@ _RAISONS_TABLE = {
 
 
 # ------------------------------------------------------------ les noms
-def noms_element(t: Tables, table: str, index: int) -> list[str]:
-    """Les noms que l'assembleur donne a l'element de ``table[index]`` (le
-    premier present dans le reseau est le bon). Une ligne de ``Y_DER`` donne
-    la charge (``Load<bus>``, si le bus en porte une) puis le noeud
-    (``bus<bus>``)."""
-    r = list(getattr(t, table)[index])
-    if table.startswith(("T_GFM", "T_GFL")):
-        return [f"{table[2:5]}{int(r[1])}"]
-    if table in ("T_SMs", "T_IBs"):
-        return [f"{table[2:4]}{int(r[1])}"]
-    if table in ("T_Lines_SI", "T_Lines_pu"):
-        return [f"L{int(r[0])}_{int(r[1])}_{int(r[2])}"]
-    if table == "T_Transfos":
-        return [f"T{int(r[0])}_{int(r[1])}_{int(r[2])}"]
-    if table == "T_LinesDC":
-        return [f"CDC{int(r[0])}_{int(r[1])}_{int(r[2])}"]
-    if table == "T_Loads":
-        return [f"Load{r[4]}{int(r[0])}_{int(r[1])}"]
-    if table == "T_Shunts":
-        return [f"Xsh{int(r[0])}_{int(r[1])}", f"Csh{int(r[0])}_{int(r[1])}"]
-    if table == "T_Blocs":
-        return [f"Blocs{int(r[0])}_{int(r[1])}"]
-    if table == "T_DCDC":
-        return [f"DCDC{int(r[0])}_{int(r[1])}"]
-    if table == "T_LoadsDC":
-        return [f"LoadDC{int(r[0])}_{int(r[1])}"]
-    if table == "Y_DER":
-        return [f"Load{int(r[0])}", f"bus{int(r[0])}"]
-    if table == "T_BusDC":
-        return [f"bus{int(r[0])}"]
-    if table == "T_VSCs":
-        return [f"GFL{int(r[1])}", f"GFM{int(r[1])}"]
-    return []
-
-
 def _correspondance(t: Tables) -> dict[str, tuple[str, int]]:
     """Nom d'element assemble -> ``(table, indice de ligne)``. Le premier
     gagne : les tables de reseau alternatif d'abord, le continu ensuite."""
@@ -163,6 +136,11 @@ def _localiser(t: Tables, element: Any) -> tuple[str, str, int]:
                 f"{table} n'a pas de ligne d'indice {index} : "
                 + (f"l'indice va de 0 a {n - 1}" if n else "la table est vide")
             )
+        # la ligne d'un VSC designe son convertisseur, celle d'un condensateur
+        # shunt son noeud (voir ligne_portee)
+        table, index, nom_porte = ligne_portee(t, table, index)
+        if nom_porte:
+            return nom_porte, table, index
         noms = noms_element(t, table, index)
         if not noms:
             raise SchemaInvalide(f"{table}[{index}] : aucun element dynamique")
@@ -184,54 +162,107 @@ _CACHE: dict[Any, dict] = {}
 _CACHE_MAX = 256
 
 
-def _modele_natif(el: Element) -> dict:
+def _modele_natif(el: Element, surcharge: bool = False) -> dict:
     """Le modele a equations d'un element natif assemble (copie : le cache
-    est partage, par classe et par valeur de parametres)."""
-    cle = (type(el), tuple(sorted((k, float(v)) for k, v in el.pdict.items())))
+    est partage, par classe et par valeur de parametres). ``surcharge`` : le
+    modele qui surcharge ses equations en place (voir le module)."""
+    cls = getattr(type(el), "_classe_native", type(el))
+    if surcharge:
+        # les equations d'une surcharge ne dependent que de la classe (et de
+        # l'impedance virtuelle de limitation, active ou non) : les valeurs des
+        # parametres, elles, sont lues sur l'element (_parametres_montres)
+        cle = (cls, "surcharge", float(el.pdict.get("kRv", 0.0) or 0.0) != 0.0)
+    else:
+        cle = (cls, tuple(sorted((k, float(v)) for k, v in el.pdict.items())))
     if cle not in _CACHE:
         if len(_CACHE) >= _CACHE_MAX:
             _CACHE.pop(next(iter(_CACHE)))
-        _CACHE[cle] = equations_depuis_instance(el)
+        _CACHE[cle] = equations_depuis_instance(el, surcharge=surcharge)
     return copy.deepcopy(_CACHE[cle])
 
 
 def _modele_en_equations(modele: dict) -> dict:
-    """Le modele de ``MODELES_BLOCS`` en equations (un schema-bloc est converti)."""
-    return modele if est_modele_equations(modele) else equations_depuis_schema(modele)
+    """Le modele de ``MODELES_BLOCS`` (un modele a equations)."""
+    if not est_modele_equations(modele):
+        raise SchemaInvalide(
+            f"le modele {modele.get('nom') if isinstance(modele, dict) else modele!r} "
+            'n\'est pas un modele a equations ("genre": "equations")'
+        )
+    return modele
 
 
 # --------------------------------------------------------- liste globale
 def _raison(el: Element, table: str | None) -> str | None:
-    """Pourquoi l'element ne se modifie pas, ``None`` s'il se modifie."""
+    """Pourquoi l'element ne se modifie pas, ``None`` s'il se modifie (dans
+    ``T_Blocs`` ou sur place, voir :func:`_en_place`)."""
     if isinstance(el, Bus):
         return (
             "noeud du reseau : la loi des noeuds et la capacite du bus sont "
             "imposees par le reseau"
         )
-    if el.ports_dc:
+    if not (el.ports or el.ports_dc):
         return (
-            f"{type(el).__name__} a un port continu ({', '.join(el.ports_dc)}) : "
-            "le modele a equations ne prend en charge que les elements a un "
-            "seul port alternatif"
+            f"{type(el).__name__} n'a aucun port : un element interne du reseau "
+            "(repere de reference...), dont les equations ne se modifient pas"
         )
-    if tuple(el.ports) != ("t",):
+    if len(el.ports) > 1:
         return (
-            f"{type(el).__name__} a {len(el.ports)} port(s) alternatif(s) : "
-            "le modele a equations ne prend en charge que les elements a un "
-            "seul port alternatif"
+            f"{type(el).__name__} a {len(el.ports)} ports alternatifs : une "
+            "branche, dont les equations sont imposees par le reseau"
         )
+    if len(el.ports_dc) > 1:
+        return (
+            f"{type(el).__name__} a {len(el.ports_dc)} ports continus : une "
+            "branche continue, dont les equations sont imposees par le reseau"
+        )
+    if el.ports and tuple(el.ports) != ("t",):
+        return f"{type(el).__name__} a un port alternatif {el.ports[0]!r} (attendu : t)"
     if table is None:
-        return "element sans ligne de table : on ne sait pas le remplacer"
+        return "element sans ligne de table : on ne sait pas ou garder ses equations"
     if table in _RAISONS_TABLE:
         return _RAISONS_TABLE[table]
-    if table not in MODIFIABLES:
-        return f"element de {table} : pas de remplacement par un modele a equations"
     return None
 
 
-def _lignes_spec(cls: type) -> list[dict]:
+def _en_place(el: Element, table: str | None) -> bool:
+    """L'equipement se modifie SUR PLACE (ses equations surchargees dans
+    ``EQUATIONS_PAR_ELEMENT``, sa ligne gardee) plutot qu'en passant dans
+    ``T_Blocs`` : un port continu, ou une table que ``T_Blocs`` ne remplace
+    pas (reactance shunt, convertisseur DC/DC, charge continue)."""
+    return bool(el.ports_dc) or table not in MODIFIABLES or tuple(el.ports) != ("t",)
+
+
+def _parametres_montres(modele: dict, el: Element) -> dict:
+    """Le modele de surcharge avec, en ``parametres``, les valeurs ACTUELLES
+    de l'element (ses parametres propres compris) : celles que le modele
+    garde ne sont que montrees, l'element fait foi."""
+    from g2egrid.elements.modele_json import _CACHES_SURCHARGE
+
+    m = copy.deepcopy(modele)
+    m["parametres"] = {
+        k: float(v)
+        for k, v in el.pdict.items()
+        if k not in _CACHES_SURCHARGE
+        and not k.startswith("mode_")
+        and math.isfinite(float(v))
+    }
+    return m
+
+
+def _modele_en_place(t: Tables, nom: str, el: Element) -> dict:
+    """Le modele de surcharge de l'equipement : celui qu'il a deja dans
+    ``EQUATIONS_PAR_ELEMENT``, ou ses equations natives ecrites comme tel."""
+    stocke = t.EQUATIONS_PAR_ELEMENT.get(nom)
+    if stocke is not None:
+        return _parametres_montres(stocke, el)
+    return _parametres_montres(_modele_natif(el, surcharge=True), el)
+
+
+def _lignes_spec(cls: type, sorties_noeud: bool = False) -> list[dict]:
     """Les equations (etats, algebriques, courants de port) d'une classe,
-    lues sur son modele compile."""
+    lues sur son modele compile. ``sorties_noeud`` : pour un NOEUD (une
+    classe sans port), ses sorties aussi -- la tension qu'il donne au reseau,
+    seule equation d'un noeud a resistance de causalite."""
     from types import SimpleNamespace
 
     spec = cls.compiled().spec
@@ -255,11 +286,68 @@ def _lignes_spec(cls: type) -> list[dict]:
                 "implicite": True,
             }
         )
-    for n, e in list(zip(spec.outputs, h))[: cls.n_port_signaux()]:
+    n_sorties = cls.n_port_signaux()
+    if sorties_noeud and not cls.ports and not cls.ports_dc:
+        n_sorties = len(spec.outputs)
+    for n, e in list(zip(spec.outputs, h))[:n_sorties]:
         out.append(
             {"genre": "sortie", "variable": n, "expression": imp.doprint(sp.sympify(e))}
         )
     return out
+
+
+def _lignes_fiche(cls: type) -> list[dict] | None:
+    """Les equations d'une classe qui a une FICHE (les convertisseurs,
+    :mod:`g2egrid.elements.fiches`), ecrites comme elle : signaux
+    intermediaires nommes (``v_gd``, ``isd_ref``, ``md``...) en variables
+    algebriques, chaque groupe range par sous-systeme -- les etats, puis les
+    signaux, puis les sorties, comme le modele a equations d'un equipement.
+    Fonctionnement libre (limitation, saturation et impedance virtuelle de
+    limitation inactives). ``None`` pour une classe sans fiche."""
+    from g2egrid.elements import fiches
+    from g2egrid.elements.modele_json import _LIBRES_FICHE, _RENOMMES_FICHE
+
+    if fiches.fiche_de(cls) is None or hasattr(cls, "_classe_complete"):
+        return None
+    r = fiches._rediger(cls)
+    renom = {
+        sp.Symbol(f"\u00a7{li.nom}", real=True): sp.Symbol(
+            _RENOMMES_FICHE.get(li.nom, li.nom), real=True
+        )
+        for b in r.blocs
+        for li in b.lignes
+        if li.genre == "def"
+    }
+    libre = {sp.Symbol(n, real=True): sp.Integer(0) for n in _LIBRES_FICHE}
+    imp = _Imprimeur()
+    par_genre: dict[str, list[dict]] = {"etat": [], "algebrique": [], "sortie": []}
+    for b in r.blocs:
+        for li in b.lignes:
+            e = sp.sympify(li.expr).xreplace(renom).xreplace(libre)
+            genre = {"def": "algebrique", "alg": "algebrique"}.get(li.genre, li.genre)
+            if genre not in par_genre:
+                return None
+            par_genre[genre].append(
+                {
+                    "genre": genre,
+                    "variable": _RENOMMES_FICHE.get(li.nom, li.nom),
+                    "expression": imp.doprint(e),
+                }
+            )
+    return par_genre["etat"] + par_genre["algebrique"] + par_genre["sortie"]
+
+
+def _lignes_lisibles(el: Element, sorties_noeud: bool = False) -> list[dict]:
+    """Les equations a LIRE d'un element qui ne se modifie pas : celles de la
+    fiche de sa classe quand elle le decrit (convertisseur sans impedance
+    virtuelle de limitation active), ses equations compilees sinon."""
+    cls = type(el)
+    kRv = float(el.pdict.get("kRv", 0.0) or 0.0) if "kRv" in el.pdict else 0.0
+    if kRv == 0.0:
+        lignes = _lignes_fiche(cls)
+        if lignes is not None:
+            return lignes
+    return _lignes_spec(cls, sorties_noeud=sorties_noeud)
 
 
 def equations_reseau(tables: Tables) -> list[dict]:
@@ -273,7 +361,9 @@ def equations_reseau(tables: Tables) -> list[dict]:
 
     ``modifiable`` dit si la ligne se modifie (:func:`modifier_equation`) ;
     sinon ``pourquoi`` donne la raison. ``modifiee`` : l'element est deja
-    remplace par un modele a equations ou a blocs (on montre SON modele).
+    remplace par un modele a equations (on montre SON modele), ou
+    ses equations sont deja surchargees. ``en_place`` (present et vrai) : il
+    se modifie sur place, sans passer dans ``T_Blocs``.
     Une algebrique qui n'est pas explicitee (``0 = residu``) porte
     ``implicite``. Les noeuds, branches et elements a port continu sont
     ecrits comme ils sont compiles (noms de signaux du modele), sans les
@@ -285,16 +375,21 @@ def equations_reseau(tables: Tables) -> list[dict]:
     corr = _correspondance(tables)
     t_blocs = {f"Blocs{int(r[0])}_{int(r[1])}": r for r in tables.T_Blocs}
     modeles_blocs: dict[str, dict] = {}
-    cache_spec: dict[type, list[dict]] = {}
+    cache_spec: dict[tuple, list[dict]] = {}
     lignes: list[dict] = []
     for el in net.all_elements:
         table, index = corr.get(el.name, (None, None))
         raison = _raison(el, table)
-        modifiee = el.name in t_blocs
+        en_place = raison is None and table != "T_Blocs" and _en_place(el, table)
+        modifiee = el.name in t_blocs or (
+            en_place and el.name in tables.EQUATIONS_PAR_ELEMENT
+        )
         modele = None
         if raison is None:
             try:
-                if modifiee:
+                if en_place:
+                    modele = _modele_en_place(tables, el.name, el)
+                elif modifiee:
                     nom_m = t_blocs[el.name][2]
                     if nom_m not in modeles_blocs:
                         modeles_blocs[nom_m] = _modele_en_equations(
@@ -309,7 +404,7 @@ def equations_reseau(tables: Tables) -> list[dict]:
         # assemble ; la liste garde le nom NATIF d'origine (celui que
         # l'utilisateur connait) et donne le nom assemble a part.
         nom_affiche = el.name
-        if modifiee:
+        if el.name in t_blocs:
             ligne_b = t_blocs[el.name]
             org = (tables.MODELES_BLOCS.get(ligne_b[2]) or {}).get("origine") or {}
             if org.get("element") and org.get("id_bloc") == int(ligne_b[0]):
@@ -325,13 +420,16 @@ def equations_reseau(tables: Tables) -> list[dict]:
             "classe": type(el).__name__,
         }
         if modele is not None:
+            marque = {"modifiable": True, "modifiee": modifiee}
+            if en_place:
+                marque["en_place"] = True
             for ligne in lignes_modele(modele):
-                lignes.append(base | ligne | {"modifiable": True, "modifiee": modifiee})
+                lignes.append(base | ligne | marque)
             continue
-        cls = type(el)
-        if cls not in cache_spec:
-            cache_spec[cls] = _lignes_spec(cls)
-        for ligne in cache_spec[cls]:
+        cle = (type(el), float(el.pdict.get("kRv", 0.0) or 0.0) != 0.0)
+        if cle not in cache_spec:
+            cache_spec[cle] = _lignes_lisibles(el)
+        for ligne in cache_spec[cle]:
             lignes.append(
                 base
                 | ligne
@@ -353,8 +451,8 @@ def _element_assemble(net, nom: str) -> Element:
 
 def _modele(t: Tables, nom: str, table: str, index: int, net=None):
     """``(modele, element, reseau)`` : le modele a equations de l'element
-    (le natif converti, ou le modele de ``T_Blocs`` converti si c'est un
-    schema-bloc) ; ``element`` et ``reseau`` (assemble) sont ``None`` pour un
+    (le natif converti, ou le modele de ``T_Blocs``) ; ``element`` et
+    ``reseau`` (assemble) sont ``None`` pour un
     element deja a modele."""
     if table == "T_Blocs":
         return (
@@ -367,21 +465,79 @@ def _modele(t: Tables, nom: str, table: str, index: int, net=None):
     raison = _raison(el, table)
     if raison:
         raise SchemaInvalide(f"{nom} ne se modifie pas : {raison}")
+    if _en_place(el, table):
+        return _modele_en_place(t, nom, el), el, net
     return _modele_natif(el), el, net
+
+
+def equations_lisibles(tables: Tables, element: Any) -> dict | None:
+    """Les equations compilees d'un element qui ne se modifie pas, a LIRE :
+    ``{"element", "classe", "lignes", "pourquoi"}`` (les lignes de
+    :func:`_lignes_spec`), ou ``None`` si l'element se modifie -- son modele
+    a equations est alors :func:`modele_element` -- ou n'est pas dans le
+    reseau assemble."""
+    nom, table, _index = _localiser(tables, element)
+    if table == "T_Blocs":
+        return None
+    net = assembler(tables)
+    el = next((e for e in net.all_elements if e.name == nom), None)
+    if el is None:
+        return None
+    raison = _raison(el, table)
+    if raison is None:
+        return None
+    return {
+        "element": nom,
+        "classe": type(el).__name__,
+        "lignes": [
+            ligne | {"modifiable": False, "modifiee": False, "pourquoi": raison}
+            for ligne in _lignes_lisibles(el, sorties_noeud=True)
+        ],
+        "pourquoi": raison,
+    }
 
 
 def modele_element(tables: Tables, element: Any) -> dict:
     """Le modele a equations de l'element : le natif converti (avec ses
-    parametres), ou le modele deja pose dans ``T_Blocs`` (un schema-bloc est
-    converti). Leve :class:`SchemaInvalide` si l'element ne se modifie pas
-    (la raison est dans le message)."""
+    parametres), le modele deja pose dans ``T_Blocs``, ou le modele qui
+    surcharge ses equations en place (celui de
+    ``EQUATIONS_PAR_ELEMENT``, ou ses equations natives ecrites comme tel).
+    Leve :class:`SchemaInvalide` si l'element ne se modifie pas (la raison est
+    dans le message)."""
     nom, table, index = _localiser(tables, element)
     return _modele(tables, nom, table, index)[0]
 
 
+def se_modifie_en_place(tables: Tables, element: Any) -> bool:
+    """L'element se modifie-t-il SUR PLACE (voir le module) ? Faux pour un
+    element de ``T_Blocs``, un natif qui y passerait, ou un element qui ne se
+    modifie pas."""
+    nom, table, _index = _localiser(tables, element)
+    if table == "T_Blocs":
+        return False
+    el = next((e for e in assembler(tables).all_elements if e.name == nom), None)
+    return el is not None and _raison(el, table) is None and _en_place(el, table)
+
+
 def _equivalents(a: dict, b: dict) -> bool:
     """Les deux modeles compilent en les memes equations (meme structure
-    SymPy) : une modification qui ne change rien ne change rien."""
+    SymPy) : une modification qui ne change rien ne change rien. Les
+    parametres d'un modele de surcharge ne sont que montres (l'element fait
+    foi) : ils ne comptent pas."""
+    if est_surcharge(a) or est_surcharge(b):
+        if not (est_surcharge(a) and est_surcharge(b)):
+            return False
+        ca, cb = compiler_surcharge(a), compiler_surcharge(b)
+        return (
+            ca.classe is cb.classe
+            and ca.f == cb.f
+            and ca.g == cb.g
+            and ca.h == cb.h
+            and ca.sorties == cb.sorties
+            and ca.etats == cb.etats
+            and ca.algebriques == cb.algebriques
+            and ca.departs == cb.departs
+        )
     ca, cb = compiler_equations(a), compiler_equations(b)
     return (
         ca.f == cb.f
@@ -409,6 +565,8 @@ def _poser_natif(
     """Remplace, DANS ``t`` (une copie privee), l'element natif ``nom`` par
     ``modele`` dans ``T_Blocs`` ; rend le nom du modele."""
     raison = _raison(el, table)
+    if raison is None and _en_place(el, table):
+        raison = "il se modifie sur place, sa ligne ne passe pas dans T_Blocs"
     if raison:
         raise SchemaInvalide(f"{nom} ne se modifie pas : {raison}")
     if t.SIMPLIFICATIONS and nom in t.SIMPLIFICATIONS:
@@ -503,13 +661,8 @@ def _remplacer_modele(t: Tables, index: int, modele: dict) -> str:
     modele = copy.deepcopy(modele)
     ancien = t.MODELES_BLOCS[cle]
     origine = (ancien.get("origine") if isinstance(ancien, dict) else None) or None
-    # Un SCHEMA-BLOC dont on modifie une equation devient un modele a
-    # equations : le dessin (blocs, positions, sous-systemes) ne doit pas
-    # disparaitre sous le meme nom. Il reste dans MODELES_BLOCS, et l'element
-    # recoit un modele a part, ``<nom>_eq``.
-    dessin = not est_modele_equations(ancien) and est_modele_equations(modele)
-    if partage or dessin:
-        nouvelle = _nom_libre(t, f"{cle}_Blocs{rid}_{bus}" if partage else f"{cle}_eq")
+    if partage:
+        nouvelle = _nom_libre(t, f"{cle}_Blocs{rid}_{bus}")
         if origine and origine.get("id_bloc") != rid:
             origine = None
         elif origine:
@@ -545,9 +698,28 @@ def _editer(tables: Tables, element: Any, transformer) -> tuple[Tables, dict, in
         return t, courant, bus
     if table == "T_Blocs":
         cle = _remplacer_modele(t, index, nouveau)
+    elif est_surcharge(nouveau):
+        _poser_surcharge(t, nom, nouveau)
+        return t, nouveau, bus
     else:
         cle = _poser_natif(t, nom, table, index, el, net, nouveau)
     return t, t.MODELES_BLOCS[cle], bus
+
+
+def _poser_surcharge(t: Tables, nom: str, modele: dict) -> None:
+    """Dans ``t`` (copie privee) : les equations de l'element ``nom`` sont
+    celles de ``modele`` (``EQUATIONS_PAR_ELEMENT``). Les valeurs des
+    parametres ne sont pas gardees : celles de l'element font foi. La classe
+    est construite ici, pour qu'un modele qui ne compile pas soit refuse
+    AVANT d'etre ecrit."""
+    from g2egrid.elements.surcharge import classe_surchargee
+
+    garde = {k: copy.deepcopy(v) for k, v in modele.items() if k != "parametres"}
+    try:
+        classe_surchargee(garde)
+    except (ValueError, TypeError, AttributeError) as err:
+        raise SchemaInvalide(f"{nom} : {err}") from None
+    t.EQUATIONS_PAR_ELEMENT = {**t.EQUATIONS_PAR_ELEMENT, nom: garde}
 
 
 def modifier_equation(
@@ -605,42 +777,34 @@ def supprimer_equation(tables: Tables, element: Any, variable: str) -> Tables:
     return t
 
 
-def _schema_bloc_de(tables: Tables, element: Any):
-    """``(copie des tables, indice, schema)`` si l'element est une ligne de
-    ``T_Blocs`` decrite par un schema-bloc ; ``None`` sinon."""
-    t = tables.copie()
-    _nom, table, index = _localiser(t, element)
-    if table != "T_Blocs":
-        return None
-    modele = t.MODELES_BLOCS[t.T_Blocs[index][2]]
-    return None if est_modele_equations(modele) else (t, index, modele)
-
-
 def modifier_parametre(tables: Tables, element: Any, nom: str, valeur: float) -> Tables:
     """De nouvelles tables ou le parametre ``nom`` du modele de ``element``
     vaut ``valeur``. ``PARAMS_PAR_BUS`` surcharge les parametres d'un element
     a equations ; un reglage de ce bus pour ``nom`` est donc retire (sinon il
-    l'emporterait sur la valeur donnee)."""
+    l'emporterait sur la valeur donnee). Un element modifie SUR PLACE garde ses
+    parametres : la valeur va dans ``PARAMS_PAR_ELEMENT``."""
     if not math.isfinite(float(valeur)):
         raise SchemaInvalide(f"parametre {nom!r} : la valeur doit etre finie")
-    dessin = _schema_bloc_de(tables, element)
-    if dessin is not None:
-        # un SCHEMA-BLOC reste un schema-bloc : seul son parametre change (le
-        # passer en equations pour une valeur ferait perdre le dessin)
-        t, index, ancien = dessin
-        if nom not in (ancien.get("parametres") or {}):
+    if se_modifie_en_place(tables, element):
+        # un element modifie sur place garde SES parametres : la valeur va
+        # dans ses parametres propres, comme depuis sa fiche
+        t = tables.copie()
+        nom_el, _table, _index = _localiser(t, element)
+        el = _element_assemble(assembler(t), nom_el)
+        if nom in PARAMS_RESEAU:
             raise SchemaInvalide(
-                f"le modele {ancien.get('nom')!r} n'a pas de parametre {nom!r}"
+                f"parametre {nom!r} : fourni par le reseau, il ne se regle pas "
+                "par element"
             )
-        nouveau = copy.deepcopy(ancien)
-        nouveau["parametres"][nom] = float(valeur)
-        compiler(nouveau)  # un refus (diviseur nul...) avant d'ecrire
-        _remplacer_modele(t, index, nouveau)
-        bus = int(t.T_Blocs[index][1])
-    else:
-        t, _m, bus = _editer(
-            tables, element, lambda m: modifier_parametre_modele(m, nom, valeur)
-        )
+        if nom not in el.params:
+            raise SchemaInvalide(f"{nom_el} n'a pas de parametre {nom!r}")
+        propres = dict(t.PARAMS_PAR_ELEMENT.get(nom_el) or {})
+        propres[nom] = float(valeur)
+        t.PARAMS_PAR_ELEMENT = {**t.PARAMS_PAR_ELEMENT, nom_el: propres}
+        return t
+    t, _m, bus = _editer(
+        tables, element, lambda m: modifier_parametre_modele(m, nom, valeur)
+    )
     par_bus = t.PARAMS_PAR_BUS.get(bus)
     if par_bus and nom in par_bus:
         t.PARAMS_PAR_BUS = {
@@ -690,45 +854,47 @@ def _reinserer(t: Tables, r: dict) -> int:
     return k
 
 
-def remplacer_par_modele(
-    tables: Tables, element: Any, genre: str = "blocs", detail: str = "blocs"
-) -> tuple[Tables, str]:
-    """De nouvelles tables ou l'element NATIF est remplace par son modele :
-    un schema-bloc (``genre="blocs"``, ``detail`` : ``"blocs"`` ou
-    ``"equations"``) ou un modele a equations (``genre="equations"``), ecrit
-    avec SES parametres. Rend ``(tables, nom du modele)``.
+def remplacer_par_modele(tables: Tables, element: Any) -> tuple[Tables, str]:
+    """De nouvelles tables ou l'element NATIF est remplace par son modele a
+    equations, ecrit avec SES parametres. Rend ``(tables, nom du modele)``.
 
     C'est le meme remplacement que celui d'une equation modifiee (voir le
     module) : la puissance d'une charge passe en generation negative a son
     bus, un element ouvert ou cite par ``SIMPLIFICATIONS`` est refuse, et le
     modele garde son ``origine`` -- :func:`revenir_au_natif` rend l'element."""
-    from g2egrid.elements.blocs_inverse import depuis_instance
-
-    if genre not in ("blocs", "equations"):
-        raise SchemaInvalide(f"genre {genre!r} : 'blocs' ou 'equations'")
     t = tables.copie()
     nom, table, index = _localiser(t, element)
     if table == "T_Blocs":
         raise SchemaInvalide(
-            f"{nom} est deja decrit par un modele (T_Blocs) : l'ouvrir dans "
-            "l'onglet Blocs"
+            f"{nom} est deja decrit par un modele (T_Blocs) : ses equations se "
+            "modifient directement"
         )
     net = assembler(t)
     el = _element_assemble(net, nom)
     raison = _raison(el, table)
+    if raison is None and _en_place(el, table):
+        port = (
+            f"un port continu ({', '.join(el.ports_dc)})"
+            if el.ports_dc
+            else f"une ligne de {table}"
+        )
+        raison = (
+            f"{type(el).__name__} a {port}, que T_Blocs ne sait pas porter : ses "
+            "equations se modifient sur place (fiche de l'element)"
+        )
     if raison:
         raise SchemaInvalide(f"{nom} ne se remplace pas : {raison}")
-    modele = _modele_natif(el) if genre == "equations" else depuis_instance(el, detail)
-    cle = _poser_natif(t, nom, table, index, el, net, modele)
+    cle = _poser_natif(t, nom, table, index, el, net, _modele_natif(el))
     return t, cle
 
 
 def revenir_au_natif(tables: Tables, element: Any) -> Tables:
     """De nouvelles tables ou l'element, remplace par un modele a equations
-    (ou un schema-bloc issu d'un natif), retrouve sa ligne d'origine : les
+    issu d'un natif, retrouve sa ligne d'origine : les
     tables sont celles d'avant le remplacement (le spectre aussi, exactement).
-    Leve :class:`SchemaInvalide` si l'element n'a pas d'origine native
-    (modele ecrit a la main, ou partage)."""
+    Un element modifie SUR PLACE retrouve ses equations natives. Leve
+    :class:`SchemaInvalide` si l'element n'a pas d'origine native (modele
+    ecrit a la main, ou partage)."""
     return retour_au_natif(tables, element)[0]
 
 
@@ -739,6 +905,12 @@ def retour_au_natif(tables: Tables, element: Any) -> tuple[Tables, tuple[str, in
     t = tables.copie()
     nom, table, index = _localiser(t, element)
     if table != "T_Blocs":
+        if nom in t.EQUATIONS_PAR_ELEMENT:
+            # modifie sur place : ses equations natives reviennent
+            t.EQUATIONS_PAR_ELEMENT = {
+                k: v for k, v in t.EQUATIONS_PAR_ELEMENT.items() if k != nom
+            }
+            return t, (table, index)
         raise SchemaInvalide(f"{nom} est deja natif")
     row = t.T_Blocs[index]
     cle = row[2]

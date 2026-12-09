@@ -124,30 +124,6 @@ from .balayages import (
     _suivre,
     balayage,
 )
-from .blocs_edition import (
-    ModeleAbsent,
-    bibliotheque_enregistrer,
-    bibliotheque_lire,
-    bibliotheque_liste,
-    bibliotheque_supprimer,
-    blocs_aplatir,
-    blocs_degrouper,
-    blocs_depuis_element,
-    blocs_regrouper,
-)
-from .equations_edition import (
-    blocs_remplacer,
-    equations_ajouter,
-    equations_depuis_schema,
-    equations_element,
-    equations_liste_reseau,
-    equations_modifier,
-    equations_parametre,
-    equations_revenir,
-    equations_supprimer,
-    equations_verifier,
-    equations_vers_blocs,
-)
 from .catalogue_api import (
     _bus_d_instance,
     _iles,
@@ -158,10 +134,29 @@ from .catalogue_api import (
     catalogue,
     depuis_catalogue,
 )
+from .bibliotheque import (
+    ModeleAbsent,
+    bibliotheque_enregistrer,
+    bibliotheque_lire,
+    bibliotheque_liste,
+    bibliotheque_supprimer,
+    catalogue_creer,
+    catalogue_equipements,
+)
 from .controles import (
     t_eig,
     un_slack_tout_pq,
     validation,
+)
+from .equations_edition import (
+    equations_ajouter,
+    equations_element,
+    equations_liste_reseau,
+    equations_modifier,
+    equations_parametre,
+    equations_revenir,
+    equations_supprimer,
+    equations_verifier,
 )
 from .exports import (
     EXPORTS,
@@ -173,6 +168,7 @@ from .exports import (
     exporter_vers,
     importer_externe,
 )
+from .fiche import fiche_element
 from .fichiers_reseaux import (
     _CHAMPS_INSTANCE,
     _NOM_FICHIER,
@@ -188,6 +184,7 @@ from .fichiers_reseaux import (
 )
 from .generation import (
     _tables_de,
+    code_matlab,
     code_python,
     comparer,
 )
@@ -228,13 +225,10 @@ from .resultats import (
     _projection,
     _sans_nan,
     _sensibilites_parametres,
-    blocs_compiler,
-    blocs_types,
     court_circuit,
     detail_mode,
     disjoncteurs,
     equations_modele,
-    fiche_element,
     impact_continu,
     loadflow,
     machine_standard,

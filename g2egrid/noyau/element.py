@@ -299,6 +299,17 @@ class Element:
         """
         return []
 
+    def serie_ybus(self) -> tuple[float, float, float]:
+        """``(R, X, n)`` d'une BRANCHE (deux ports alternatifs), pu base
+        systeme : ce que le Y-bus en inscrit. Par defaut ses parametres ``R``,
+        ``X`` et ``n`` (1 sans rapport) ; un element decrit en JSON les lit
+        dans son ``load_flow``."""
+        return (
+            float(self.pdict["R"]),
+            float(self.pdict["X"]),
+            float(self.pdict.get("n", 1.0)),
+        )
+
     def admittance_ybus(self) -> complex | None:
         """Admittance a inscrire au Y-bus, pour un element qui EST un shunt.
 

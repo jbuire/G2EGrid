@@ -1,0 +1,30 @@
+{
+ "genre": "equations",
+ "nom": "charge_p_constante",
+ "titre": "Charge a puissance constante",
+ "description": "Charge qui appelle les puissances p_ch, q_ch quelle que soit la tension : son courant suit conj(S/V) au premier ordre (constante Tf, l'electronique qui regule sa puissance). Au load flow elle consomme P0, Q0 (pu de sa puissance nominale) ; ses deux consignes y sont calees. En petit signal, sa resistance incrementale est negative : c'est elle qui deteriore l'amortissement des reseaux faibles.",
+ "ports": [{"type": "AC"}],
+ "load_flow": {"type": "charge", "P": "kS*P0", "Q": "kS*Q0"},
+ "parametres": {
+  "P0": 0.8,
+  "Q0": 0.2,
+  "Tf": 0.01
+ },
+ "consignes": [
+  {"nom": "p_ch", "calee": true, "depart": 0.8, "description": "puissance active appelee, calee sur le load flow [pu, base Sn]", "description_en": "active power drawn, set from the load flow [pu, base Sn]"},
+  {"nom": "q_ch", "calee": true, "depart": 0.2, "description": "puissance reactive appelee, calee sur le load flow [pu, base Sn]", "description_en": "reactive power drawn, set from the load flow [pu, base Sn]"}
+ ],
+ "etats": [
+  {"nom": "i_d", "derivee": "((p_ch*vd + q_ch*vq)/(vd**2 + vq**2) - i_d)/Tf", "description": "courant appele, axe D du repere global [pu, base Sn]", "description_en": "drawn current, D axis of the global frame [pu, base Sn]"},
+  {"nom": "i_q", "derivee": "((p_ch*vq - q_ch*vd)/(vd**2 + vq**2) - i_q)/Tf", "description": "courant appele, axe Q du repere global [pu, base Sn]", "description_en": "drawn current, Q axis of the global frame [pu, base Sn]"}
+ ],
+ "sorties": {
+  "id": "-kS*i_d",
+  "iq": "-kS*i_q"
+ },
+ "descriptions": {
+  "P0": {"fr": "puissance active consommee au load flow [pu, base Sn]", "en": "active power consumed at the load flow [pu, base Sn]"},
+  "Q0": {"fr": "puissance reactive consommee au load flow [pu, base Sn]", "en": "reactive power consumed at the load flow [pu, base Sn]"},
+  "Tf": {"fr": "constante de temps de la regulation de puissance [s]", "en": "time constant of the power regulation [s]"}
+ }
+}

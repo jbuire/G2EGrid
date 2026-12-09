@@ -1,0 +1,48 @@
+{
+ "genre": "equipement",
+ "nom": "ChargeDC_P",
+ "titre": "Charge continue a puissance constante",
+ "description": "Charge continue a puissance constante, courant filtre au premier ordre : Tf.di/dt = (P0 + dp)/v_t - i. Le pendant continu de PLoad ; dp perturbe la liaison du cote continu. Le filtre evite une boucle algebrique tension/courant dans la fermeture du reseau.",
+ "classe": {
+  "constructeur": {"bus": ["bus"], "arguments": ["P"], "options": {"Tf": 0.01}},
+  "attributs": {"P": "float(P)"},
+  "attributs_classe": {"passif": true, "model_name": "ChargeDC_P"}
+ },
+ "reglages": [
+  {"nom": "P0", "expr": "float(P)"}
+ ],
+ "parametres_modele": ["P0", "Tf"],
+ "ports": [
+  {"nom": "t", "type": "DC"}
+ ],
+ "consignes": ["dp"],
+ "calage": {"calees": [], "recalees": {"dp": 0.0}},
+ "etats": [
+  {"nom": "i", "derivee": "(i_ref - i)/Tf"}
+ ],
+ "algebriques": [],
+ "definitions": [
+  {"nom": "i_ref", "expr": "(P0 + dp)/v_t"}
+ ],
+ "sorties": [
+  {"nom": "i_t", "expr": "-i"},
+  {"nom": "p", "expr": "v_t*i"}
+ ],
+ "initialisation": [
+  {"nom": "v", "expr": "float(real(V_t))"},
+  {"erreur": "{nom}: tension nulle au bus {bus}", "si": "abs(v) < 1e-9"},
+  {"nom": "i", "expr": "P/v"},
+  {"nom": "dp", "expr": "0.0"}
+ ],
+ "injection_programmee_dc": "-P",
+ "load_flow": "charge",
+ "descriptions": {
+  "i_ref": {"fr": "courant de consigne [pu]", "en": "current setpoint [pu]"},
+  "P0": {"fr": "puissance consommee [pu]", "en": "consumed power [pu]"},
+  "Tf": {"fr": "constante de temps du courant [s]", "en": "current time constant [s]"},
+  "dp": {"fr": "echelon de puissance active demande [pu]", "en": "requested active power step [pu]"},
+  "i": {"fr": "courant appele [pu]", "en": "drawn current [pu]"},
+  "i_t": {"fr": "courant injecte au noeud continu (cote t) [pu]", "en": "current injected into the DC node (side t) [pu]"},
+  "p": {"fr": "puissance active (mesure) [pu]", "en": "active power (measurement) [pu]"}
+ }
+}

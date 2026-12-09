@@ -40,7 +40,7 @@ from scipy.optimize import root
 
 from g2egrid.noyau import limites
 from g2egrid.noyau.element import W_REF, Element, InitContext
-from g2egrid.elements.branch import LineDC
+from g2egrid.elements import LineDC
 from g2egrid.elements.bus import (
     NOEUDS_DEFAUT,
     R_CAUSALITE,
@@ -49,7 +49,7 @@ from g2egrid.elements.bus import (
     IdealBus,
     ResistiveBus,
 )
-from g2egrid.elements.source import SourceDC
+from g2egrid.elements import SourceDC
 from g2egrid.noyau.loadflow import (
     DC_P,
     DC_SLACK,
@@ -525,15 +525,8 @@ class Network:
         shunts = []
         for el in self.elements:
             if len(el.ports) == 2:  # branche
-                branches.append(
-                    (
-                        idx[el.buses[0]],
-                        idx[el.buses[1]],
-                        el.pdict["R"],
-                        el.pdict["X"],
-                        el.pdict.get("n", 1.0),
-                    )
-                )
+                R, X, rapport = el.serie_ybus()
+                branches.append((idx[el.buses[0]], idx[el.buses[1]], R, X, rapport))
         # capacites shunt des bus : elles sont physiques, donc dans le Y-bus
         for b, i in idx.items():
             shunts.append((i, 1j * self.bus_specs[b].C))
@@ -956,9 +949,15 @@ class Network:
         for el in self.elements:
             if not el.ports_dc or el.ports:
                 continue
-            if isinstance(el, LineDC):
+            if isinstance(el, LineDC) or hasattr(el, "conductance_dc"):
+                # un cable, ou une branche continue decrite en JSON : sa
+                # conductance (pu base systeme), au laplacien
                 f, t = pos[el.buses[0]], pos[el.buses[1]]
-                g = 1.0 / el.pdict["R"]
+                g = (
+                    el.conductance_dc()
+                    if hasattr(el, "conductance_dc")
+                    else 1.0 / el.pdict["R"]
+                )
                 G[f, f] += g
                 G[t, t] += g
                 G[f, t] -= g

@@ -30,10 +30,10 @@ PAGES = [
     "guide/mmc.md",
     "guide/automatiser.md",
     "guide/datacenter.md",
-    "guide/schemas_blocs.md",
     "guide/equations_modifiables.md",
+    "guide/equipements_json.md",
 ]
-BLOC = re.compile(r"```python\n(.*?)```", re.S)
+BLOC = re.compile(r"```python\n(.*?)```", re.DOTALL)
 
 
 @pytest.mark.parametrize("page", PAGES)

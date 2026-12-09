@@ -1,0 +1,90 @@
+{
+ "genre": "equipement",
+ "nom": "BatterieDCDC",
+ "titre": "Batterie et son convertisseur DC/DC",
+ "description": "Convertisseur DC/DC et batterie en parallele sur un bus continu : une source de courant du premier ordre (Tc), de consigne p_ref/v + Kv.g(v_ref - v) + Kh.(vf - v) (statisme unilateral de tension, lissage des fluctuations rapides), bornee par une saturation douce. La batterie porte son etat de charge soc, integrateur pur. A l'equilibre le courant vaut P/v exactement (p_ref est cale).",
+ "classe": {
+  "constructeur": {"bus": ["bus_dc"], "options": {"Kv": 20.0, "Kh": 0.0, "Thp": 1.0, "Tc": 0.0005, "Imax": 0.5, "Eb": 600.0, "Rint": 0.01, "Voc0": 1.0, "dVoc": 0.1, "soc0": 0.9, "eps_v": 0.003, "P": 0.0, "vref": 0.92}},
+  "attributs": {"P": "float(P)", "vref": "float(vref)"},
+  "attributs_classe": {"reference_tension_dc": false}
+ },
+ "reglages": [
+  {"erreur": "{nom}: Tc, Thp et eps_v doivent etre > 0", "si": "float(Tc) <= 0.0 or float(Thp) <= 0.0 or float(eps_v) <= 0.0"},
+  {"erreur": "{nom}: Eb et Imax doivent etre > 0", "si": "float(Eb) <= 0.0 or float(Imax) <= 0.0"},
+  {"erreur": "{nom}: soc0 = {soc0} hors de ]0, 1[", "si": "not 0.0 < float(soc0) < 1.0"}
+ ],
+ "parametres_modele": ["Kv", "Kh", "Thp", "Tc", "Imax", "Eb", "Rint", "Voc0", "dVoc", "soc0", "eps_v"],
+ "ports": [
+  {"nom": "dc", "type": "DC"}
+ ],
+ "consignes": ["p_ref", "v_ref"],
+ "calage": {"calees": [], "recalees": {"p_ref": 0.0, "v_ref": 1.0}},
+ "etats": [
+  {"nom": "i", "derivee": "(i_ref - i)/Tc"},
+  {"nom": "vf", "derivee": "(v - vf)/Thp"},
+  {"nom": "soc", "derivee": "-p_bat/Eb"}
+ ],
+ "algebriques": [],
+ "definitions": [
+  {"nom": "v", "expr": "v_dc"},
+  {"nom": "x", "expr": "v_ref - v"},
+  {"nom": "g", "expr": "(x + sqrt(x**2 + eps_v**2))/2"},
+  {"nom": "i_libre", "expr": "p_ref/v + Kv*g + Kh*(vf - v)"},
+  {"nom": "r", "expr": "i_libre/Imax"},
+  {"nom": "i_ref", "expr": "Imax*r/(1 + r**4)**(1/4)"},
+  {"nom": "p_dc", "expr": "v*i"},
+  {"nom": "voc", "expr": "Voc0*(1 + dVoc*(soc - soc0))"},
+  {"nom": "p_bat", "expr": "p_dc + Rint*p_dc**2/voc**2"}
+ ],
+ "sorties": [
+  {"nom": "i_dc", "expr": "i"},
+  {"nom": "p", "expr": "p_dc"},
+  {"nom": "soc_out", "expr": "soc"},
+  {"nom": "p_bat", "expr": "p_bat"}
+ ],
+ "initialisation": [
+  {"nom": "v", "expr": "float(real(V_dc))"},
+  {"nom": "x", "expr": "vref - v"},
+  {"nom": "g", "expr": "0.5*(x + hypot(x, eps_v))"},
+  {"nom": "r", "expr": "(P/v)/Imax"},
+  {"nom": "Imax_v", "expr": "Imax*v"},
+  {"erreur": "{nom}: puissance {P:.4g} pu au-dela de Imax.v ({Imax_v:.4g} pu)", "si": "abs(r) >= 1.0"},
+  {"nom": "i_libre", "expr": "Imax*r/(1.0 - r**4)**0.25"},
+  {"nom": "p_ref", "expr": "v*i_libre - v*Kv*g"},
+  {"nom": "i", "expr": "P/v"},
+  {"nom": "vf", "expr": "v"},
+  {"nom": "soc", "expr": "soc0"},
+  {"nom": "v_ref", "expr": "vref"}
+ ],
+ "load_flow": "Vdc",
+ "descriptions": {
+  "v": {"fr": "tension du noeud continu [pu]", "en": "DC node voltage [pu]"},
+  "x": {"fr": "ecart entre la consigne et la tension continue [pu]", "en": "difference between the setpoint and the DC voltage [pu]"},
+  "g": {"fr": "maximum lisse de zero et de x (statisme unilateral) [pu]", "en": "smoothed maximum of zero and x (one-sided droop) [pu]"},
+  "i_libre": {"fr": "consigne de courant libre, avant la saturation douce [pu]", "en": "free current setpoint, before the soft saturation [pu]"},
+  "r": {"fr": "consigne libre rapportee a Imax", "en": "free setpoint relative to Imax"},
+  "i_ref": {"fr": "consigne de courant, saturee en douceur [pu]", "en": "current setpoint, softly saturated [pu]"},
+  "p_dc": {"fr": "puissance fournie au bus continu [pu]", "en": "power supplied to the DC bus [pu]"},
+  "voc": {"fr": "tension a vide de la batterie [pu]", "en": "open-circuit voltage of the battery [pu]"},
+  "p_bat": {"fr": "puissance tiree de la batterie [pu]", "en": "power drawn from the battery [pu]"},
+  "Kv": {"fr": "statisme unilateral de tension [pu/pu]", "en": "one-sided voltage droop [pu/pu]"},
+  "Kh": {"fr": "statisme sur la composante rapide de la tension [pu/pu]", "en": "droop on the fast component of the voltage [pu/pu]"},
+  "Thp": {"fr": "constante de temps du filtre de tension [s]", "en": "voltage filter time constant [s]"},
+  "Tc": {"fr": "constante de temps de la boucle de courant [s]", "en": "time constant of the current loop [s]"},
+  "Imax": {"fr": "courant maximal [pu]", "en": "maximum current [pu]"},
+  "Eb": {"fr": "energie utile de la batterie [pu.s]", "en": "usable battery energy [pu.s]"},
+  "Rint": {"fr": "resistance interne de la batterie [pu]", "en": "internal battery resistance [pu]"},
+  "Voc0": {"fr": "tension a vide a l'etat de charge initial [pu]", "en": "open-circuit voltage at the initial state of charge [pu]"},
+  "dVoc": {"fr": "pente de la tension a vide avec l'etat de charge", "en": "slope of the open-circuit voltage with the state of charge"},
+  "soc0": {"fr": "etat de charge initial (0 a 1)", "en": "initial state of charge (0 to 1)"},
+  "eps_v": {"fr": "lissage du statisme unilateral [pu]", "en": "smoothing of the one-sided droop [pu]"},
+  "p_ref": {"fr": "consigne de puissance [pu]", "en": "power setpoint [pu]"},
+  "v_ref": {"fr": "seuil du statisme de tension [pu]", "en": "threshold of the voltage droop [pu]"},
+  "i": {"fr": "courant injecte au noeud continu [pu]", "en": "current injected into the DC node [pu]"},
+  "vf": {"fr": "tension continue filtree [pu]", "en": "filtered DC voltage [pu]"},
+  "soc": {"fr": "etat de charge (0 a 1)", "en": "state of charge (0 to 1)"},
+  "i_dc": {"fr": "courant injecte au noeud continu [pu]", "en": "current injected into the DC node [pu]"},
+  "p": {"fr": "puissance active (mesure) [pu]", "en": "active power (measurement) [pu]"},
+  "soc_out": {"fr": "etat de charge (mesure)", "en": "state of charge (measurement)"}
+ }
+}

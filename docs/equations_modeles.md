@@ -11,7 +11,7 @@ port sont injectes dans le bus, en pu base systeme.
 
 ## BatterieDCDC
 
-Convertisseur DC/DC et batterie, en parallele sur un bus continu.
+Convertisseur DC/DC et batterie en parallele sur un bus continu : une source de courant du premier ordre (Tc), de consigne p_ref/v + Kv.g(v_ref - v) + Kh.(vf - v) (statisme unilateral de tension, lissage des fluctuations rapides), bornee par une saturation douce. La batterie porte son etat de charge soc, integrateur pur. A l'equilibre le courant vaut P/v exactement (p_ref est cale).
 
 - **Parametres** : `Kv`, `Kh`, `Thp`, `Tc`, `Imax`, `Eb`, `Rint`, `Voc0`, `dVoc`, `soc0`, `eps_v`
 - **Etats** : `i`, `vf`, `soc`
@@ -48,7 +48,7 @@ $$
 
 ## ChargeACPref
 
-Charge alternative a puissance constante, pilotee par ``p_ref``.
+Charge alternative a puissance constante, pilotee par p_ref (pu systeme, entree ABSOLUE, pas un echelon) sous un facteur de puissance donne par q_ref : la charge informatique d'un centre de donnees. Hors p_ref/q_ref c'est exactement un PLoad (courant filtre Tf, impedance constante sous Vbt). p_ref se pilote par une courbe de charge.
 
 - **Parametres** : `P0`, `Q0`, `V0`, `Tf`, `mode_bt`, `Vbt`
 - **Etats** : `i_d`, `i_q`
@@ -81,7 +81,7 @@ $$
 
 ## GroupeElectrogene
 
-Alternateur synchrone entraine par un moteur diesel via un arbre elastique.
+Alternateur synchrone entraine par un moteur diesel via un arbre elastique : les 17 etats de SynchronousMachine plus Dwe (vitesse du moteur), dsh (torsion de l'arbre), xg (integrateur du regulateur), fuel (cremaillere) et xpd (retard d'injection). Entrees : p_ref, v_ref, w_set et dT_exc (couple d'excitation additionnel). f_tors et zeta_tors fixent la raideur et l'amortissement de l'accouplement, sauf si Ksh et Dsh sont donnes.
 
 - **Parametres** : `Ra`, `Ll`, `Lad`, `Laq`, `Lfd`, `L1d`, `L1q`, `L2q`, `Rfd`, `R1d`, `R1q`, `R2q`, `Rg`, `H`, `KD`, `mp`, `Tg`, `Tr`, `Ka`, `Ta`, `Ke`, `Te`, `Kfd`, `Tfd`, `K_PSS`, `T_LP`, `T_HP`, `T1n`, `T1d`, `T2n`, `T2d`, `kS`, `wb`, `theta_g0`, `VRmax`, `VRmin`, `mode_e2`, `He`, `KDe`, `Ksh`, `Dsh`, `Rd`, `Kp_g`, `Ki_g`, `Ta_g`, `Td_c`, `Tb_c`, `Fmax`, `Fmin`, `Taw_g`, `mode_fuel`
 - **Etats** : `phi_d`, `phi_q`, `phi_fd`, `phi_1d`, `phi_1q`, `phi_2q`, `Dwr`, `Pm`, `Dw1`, `v1`, `v2`, `vpss`, `e1`, `e2`, `efd`, `e3`, `theta`, `Dwe`, `dsh`, `xg`, `fuel`, `xpd`
@@ -360,7 +360,7 @@ $$
 
 ## RedresseurDiode
 
-Pont de diodes triphase : modele MOYEN dans le repere dq.
+Pont de diodes triphase, modele MOYEN dans le repere dq : tension continue Vr = kv.|V| diminuee de la chute de commutation (Rcom = pi.Xcom/6), courant continu dans l'inductance de lissage et de commutation (Lt = Ld + pi^2.Xcom/9), courant alternatif en phase avec la tension au deplacement tphi pres. La conduction est une caracteristique lisse (rayon eps_v) : le pont bloque eteint son courant sans evenement. kv et tphi sont cales au point du load flow.
 
 - **Parametres** : `kS`, `kv`, `Rdc`, `Xcom`, `Ld`, `tphi`, `wb`, `eps_v`
 - **Etats** : `idc`
@@ -401,7 +401,7 @@ $$
 
 ## Branch
 
-Branche R-L dynamique entre deux bus, avec rapport de transformation.
+Branche R-L dynamique entre deux bus, avec rapport de transformation n (cote f) : le courant de branche est un etat. Courants injectes : -i/n cote f, +i cote t. Classe commune de Line et Transformer, pas un equipement du catalogue.
 
 - **Parametres** : `R`, `X`, `n`, `wb`
 - **Etats** : `i_d`, `i_q`
@@ -545,7 +545,7 @@ $$
 
 ## LineDC
 
-Cable continu R-L : le courant est un etat, comme cote alternatif.
+Cable continu R-L : le courant est un etat, comme cote alternatif, sans terme de couplage. La capacite du cable n'est pas ici : elle se repartit par moities dans la capacite des deux noeuds.
 
 - **Parametres** : `R`, `X`, `wb`
 - **Etats** : `i`
@@ -570,7 +570,7 @@ $$
 
 ## SourceDC
 
-Source continue : f.e.m. constante derriere R-L. L'analogue DC de :class:`IB`.
+Source continue : f.e.m. constante derriere R-L, di/dt = (wb/X).(E_ref - v_t - R.i). L'analogue continu du bus infini, et l'equivalent exact de la boucle de courant continu des GFM3/GFM4 (R = 1/Kpdc, X = wb.Tdc/Kpdc, E = vdc_ref + p_ref/(Kpdc.vdc_ref)).
 
 - **Parametres** : `R`, `X`, `kS`, `wb`
 - **Etats** : `i`
@@ -595,7 +595,7 @@ $$
 
 ## ConvertisseurDCDC
 
-Convertisseur DC/DC raccordant une batterie ou un champ PV a un bus continu.
+Convertisseur DC/DC raccordant une batterie ou un champ PV a un bus continu, vu par sa boucle de courant du premier ordre : Tc.di/dt = i_ref - i, i_ref = (P0 + dp)/v_t + Kv.(v_ref - v_t). PV (Kv = 0) : puissance constante ; batterie (Kv > 0) : statisme de tension, il peut servir de reference a une ile continue.
 
 - **Parametres** : `P0`, `Kv`, `vref`, `Tc`
 - **Etats** : `i`
@@ -616,7 +616,7 @@ $$
 
 ## ChargeDC_R
 
-Charge continue resistive : ``i = v/R``, sans aucun etat.
+Charge continue resistive : i = v/R, sans aucun etat. Le seul element continu purement algebrique : sa sortie est une fonction explicite de son entree.
 
 - **Parametres** : `R`
 - **Entrees** : `w_ref`, `theta_g`, `v_t`
@@ -632,7 +632,7 @@ $$
 
 ## ChargeDC_P
 
-Charge continue a puissance constante, courant filtre au premier ordre.
+Charge continue a puissance constante, courant filtre au premier ordre : Tf.di/dt = (P0 + dp)/v_t - i. Le pendant continu de PLoad ; dp perturbe la liaison du cote continu. Le filtre evite une boucle algebrique tension/courant dans la fermeture du reseau.
 
 - **Parametres** : `P0`, `Tf`
 - **Etats** : `i`
@@ -653,7 +653,7 @@ $$
 
 ## GFM3DC
 
-GFM a statisme 1er ordre, port continu (13 etats) — cf :class:`GFM3`.
+GFM a statisme 1er ordre, port continu (13 etats) — cf GFM3.
 
 - **Parametres** : `R1_pu`, `L1_pu`, `C_pu`, `R2_pu`, `L2_pu`, `mp`, `nq`, `wf_p`, `wf_q`, `wff`, `Kffi`, `Kffv`, `KpVL`, `KiVL`, `KpCL`, `KiCL`, `kS`, `wb`, `Imax`, `Taw`, `mode_lim`, `Mmax`, `Taw_v`, `mode_vsat`, `Rv_pu`, `Lv_pu`, `zv_dyn`, `kRv`, `XsurR_vi`, `I_vi`, `dI_vi`, `Gdc_pu`, `kVdc`, `bloque`
 - **Etats** : `isd`, `isq`, `igd`, `igq`, `ved`, `veq`, `pm`, `theta`, `qm`, `M_VLd`, `M_VLq`, `M_CLd`, `M_CLq`
@@ -750,7 +750,7 @@ $$
 
 ## GFM4DC
 
-GFM a statisme 2e ordre, port continu (14 etats) — cf :class:`GFM4`.
+GFM a statisme 2e ordre, port continu (14 etats) — cf GFM4.
 
 - **Parametres** : `R1_pu`, `L1_pu`, `C_pu`, `R2_pu`, `L2_pu`, `mp`, `nq`, `wf_p`, `wf_q`, `wff`, `Kffi`, `Kffv`, `KpVL`, `KiVL`, `KpCL`, `KiCL`, `kS`, `wb`, `Imax`, `Taw`, `mode_lim`, `Mmax`, `Taw_v`, `mode_vsat`, `Rv_pu`, `Lv_pu`, `zv_dyn`, `kRv`, `XsurR_vi`, `I_vi`, `dI_vi`, `wc`, `Gdc_pu`, `kVdc`, `bloque`
 - **Etats** : `isd`, `isq`, `igd`, `igq`, `ved`, `veq`, `pm`, `Dw`, `theta`, `qm`, `M_VLd`, `M_VLq`, `M_CLd`, `M_CLq`
@@ -1041,7 +1041,7 @@ $$
 
 ## GFL2DC
 
-GFL a boucle vdc/Q, PORT continu (12 etats) — cf :class:`GFL2`.
+GFL a boucle vdc/Q, PORT continu (12 etats) — cf GFL2.
 
 - **Parametres** : `R1_pu`, `L1_pu`, `C_pu`, `R2_pu`, `L2_pu`, `KpCL`, `KiCL`, `Kffv`, `wff`, `Kppll`, `Kipll`, `kS`, `wb`, `Imax`, `Taw`, `mode_lim`, `Mmax`, `Taw_v`, `mode_vsat`, `Kpdc`, `Kidc`, `Kpq`, `Kiq`, `Cdc_pu`, `Gdc_pu`, `kVdc`, `bloque`
 - **Etats** : `isd`, `isq`, `igd`, `igq`, `ved`, `veq`, `M_d`, `M_q`, `M_CLd`, `M_CLq`, `M_pll`, `theta_pll`
@@ -1341,7 +1341,7 @@ $$
 
 ## RLLoad
 
-Charge R-L serie + echelon de puissance filtre.
+Charge R-L serie, impedance equivalente calculee a la tension du load flow, plus une injection de courant commandee en puissance et filtree au premier ordre (entrees dp, dq) : un echelon de puissance propre, sans changer l'impedance. Une inductance demande Q > 0 : un reactif nul ou negatif se modelise par PLoad ou ILoad.
 
 - **Parametres** : `R`, `X`, `Tf`, `wb`
 - **Etats** : `i_d`, `i_q`, `dp_f`, `dq_f`
@@ -1382,7 +1382,7 @@ $$
 
 ## ZLoad
 
-Charge a impedance constante, fidele a ``symLoad`` de G2Elin V1.
+Charge a impedance constante, fidele a symLoad de G2Elin V1 : une branche R-L serie pure, deux etats. L'impedance equivalente est figee a la tension du load flow, Z = V^2/conj(S). Le pendant MATLAB est AdvancedLoad en mode 'Z'.
 
 - **Parametres** : `R`, `X`, `wb`
 - **Etats** : `i_d`, `i_q`
@@ -1415,7 +1415,7 @@ $$
 
 ## ReactanceShunt
 
-Reactance shunt : une branche R-L vers la terre, a admittance constante.
+Reactance shunt : une branche R-L vers la terre, a admittance constante. B est la susceptance nominale en pu systeme (negative) ; X = 1/|B| et R = X/XR. Au load flow, c'est une admittance du Y-bus : sa consommation suit |V|^2, comme celle d'un condensateur. Un condensateur, lui, s'ajoute a la capacite du noeud (T_Shunts a B > 0).
 
 - **Parametres** : `R`, `X`, `wb`
 - **Etats** : `i_d`, `i_q`
@@ -1448,7 +1448,7 @@ $$
 
 ## Defaut
 
-Court-circuit a la terre : une branche R-L d'impedance ``R + jX`` (pu).
+Court-circuit a la terre : une branche R-L d'impedance R + jX (pu). Il n'existe qu'en simulation, pose et retire par une manoeuvre (defaut puis elimination) : il n'a pas de point de fonctionnement, et le load flow ne le voit jamais. Son courant part de zero a l'instant du defaut. Ce n'est pas un equipement du catalogue.
 
 - **Parametres** : `R`, `X`, `wb`
 - **Etats** : `i_d`, `i_q`
@@ -1481,7 +1481,7 @@ $$
 
 ## DefautDC
 
-Court-circuit POLE A POLE d'un noeud continu : une branche R-L de ``R`` et ``X`` (pu systeme, base du noeud), courant appele ``i`` ::
+Court-circuit pole a pole d'un noeud continu : une branche R-L de R et X (pu systeme, base du noeud), courant appele i, (X/wb).di/dt = v - R.i. Il n'existe qu'en simulation, pose et retire par une manoeuvre (defaut_dc puis elimination_dc), et son courant part de zero. Ce n'est pas un equipement du catalogue.
 
 - **Parametres** : `R`, `X`, `wb`
 - **Etats** : `i`
@@ -1523,7 +1523,7 @@ $$
 
 ## ILoad
 
-Charge a courant constant : ``|I|`` et facteur de puissance fixes.
+Charge a courant constant : |I| et facteur de puissance fixes, S(V) = S0.|V|/V0, V0 la tension du load flow. Seule la partie ACTIVE du courant suit l'angle de V ; la partie REACTIVE garde la direction de V au load flow (cphi0, sphi0) : admittance symetrique, donc passive. Sous Vbt, l'impedance qui appelle la meme puissance a Vbt. Pendant MATLAB : AdvancedLoad en mode 'I'.
 
 - **Parametres** : `P0`, `Q0`, `V0`, `Tf`, `mode_bt`, `Vbt`, `cphi0`, `sphi0`
 - **Etats** : `i_d`, `i_q`
@@ -1556,7 +1556,7 @@ $$
 
 ## PLoad
 
-Charge a puissance constante : ``S = P + jQ`` quelle que soit la tension.
+Charge a puissance constante : S = P + jQ quelle que soit la tension, courant filtre au premier ordre (Tf), echelons dp, dq. Sous Vbt (0,7 pu), elle devient l'impedance qui appelle la meme puissance a Vbt (mode discret mode_bt, retour au-dessus de Vbt.(1 + HYSTERESIS)). Pendant MATLAB : AdvancedLoad en mode 'P'.
 
 - **Parametres** : `P0`, `Q0`, `V0`, `Tf`, `mode_bt`, `Vbt`
 - **Etats** : `i_d`, `i_q`
@@ -1589,7 +1589,7 @@ $$
 
 ## IB
 
-Bus infini : f.e.m. constante derriere R-L, avec etat d'angle.
+Bus infini : f.e.m. constante E/delta derriere une impedance serie R-L, plus un etat d'angle qui integre l'ecart de frequence de consigne. Portage fidele de matlab/G2Elin_V2/core/IB.m (wb = 2.pi.f, la valeur physique, la ou IB.m pose wb = 1).
 
 - **Parametres** : `R`, `X`, `kS`, `wb`
 - **Etats** : `i_d`, `i_q`, `theta`
@@ -1638,7 +1638,7 @@ $$
 
 ## SynchronousMachine
 
-Machine synchrone 6 enroulements + AVR 4 etats + PSS + regulateur.
+Machine synchrone 6 enroulements + AVR 4 etats + PSS + regulateur de vitesse : portage fidele de matlab/G2Elin_V2/core/SM.m (memes equations, memes valeurs par defaut). Parametres en pu base machine ; le courant injecte est ramene en pu base systeme par kS = Sn/Sb. La resistance de causalite Rg est aux bornes : le courant injecte vaut ig = i - v/Rg.
 
 - **Parametres** : `Ra`, `Ll`, `Lad`, `Laq`, `Lfd`, `L1d`, `L1q`, `L2q`, `Rfd`, `R1d`, `R1q`, `R2q`, `Rg`, `H`, `KD`, `mp`, `Tg`, `Tr`, `Ka`, `Ta`, `Ke`, `Te`, `Kfd`, `Tfd`, `K_PSS`, `T_LP`, `T_HP`, `T1n`, `T1d`, `T2n`, `T2d`, `kS`, `wb`, `theta_g0`, `VRmax`, `VRmin`, `mode_e2`
 - **Etats** : `phi_d`, `phi_q`, `phi_fd`, `phi_1d`, `phi_1q`, `phi_2q`, `Dwr`, `Pm`, `Dw1`, `v1`, `v2`, `vpss`, `e1`, `e2`, `efd`, `e3`, `theta`
@@ -1788,7 +1788,7 @@ $$
 
 ## SynchronousMachineTR
 
-Machine synchrone AVEC son transfo de raccordement, fidele a ``symSG``.
+Machine synchrone AVEC son transformateur de raccordement Rt/Lt, fidele a symSG (G2Elin V1, la reference) : le courant du transformateur i_gd/i_gq est un ETAT exprime dans le repere rotorique, le port est le noeud reseau et la tension aux bornes est portee par le shunt de causalite Rg (alg2/alg3 de symSG). L'ordre des etats reprend celui de symSG.
 
 - **Parametres** : `Ra`, `Ll`, `Lad`, `Laq`, `Lfd`, `L1d`, `L1q`, `L2q`, `Rfd`, `R1d`, `R1q`, `R2q`, `Rg`, `H`, `KD`, `mp`, `Tg`, `Tr`, `Ka`, `Ta`, `Ke`, `Te`, `Kfd`, `Tfd`, `K_PSS`, `T_LP`, `T_HP`, `T1n`, `T1d`, `T2n`, `T2d`, `kS`, `wb`, `theta_g0`, `VRmax`, `VRmin`, `mode_e2`, `Rt`, `Lt`
 - **Etats** : `i_gd`, `i_gq`, `phi_d`, `phi_q`, `phi_fd`, `phi_1d`, `phi_1q`, `phi_2q`, `Dwr`, `theta`, `Pm`, `Dw1`, `v1`, `v2`, `vpss`, `e1`, `e2`, `efd`, `e3`
@@ -1954,7 +1954,7 @@ $$
 
 ## GFM1
 
-GFM a statisme 1er ordre, bus DC ideal (13 etats) — cf ``GFM1.m``.
+GFM a statisme 1er ordre, bus DC ideal (13 etats) — cf GFM1.m.
 
 - **Parametres** : `R1_pu`, `L1_pu`, `C_pu`, `R2_pu`, `L2_pu`, `mp`, `nq`, `wf_p`, `wf_q`, `wff`, `Kffi`, `Kffv`, `KpVL`, `KiVL`, `KpCL`, `KiCL`, `kS`, `wb`, `Imax`, `Taw`, `mode_lim`, `Mmax`, `Taw_v`, `mode_vsat`, `Rv_pu`, `Lv_pu`, `zv_dyn`, `kRv`, `XsurR_vi`, `I_vi`, `dI_vi`
 - **Etats** : `isd`, `isq`, `igd`, `igq`, `ved`, `veq`, `pm`, `qm`, `theta`, `M_VLd`, `M_VLq`, `M_CLd`, `M_CLq`
@@ -2043,7 +2043,7 @@ $$
 
 ## GFM2
 
-GFM a statisme 2e ordre, bus DC ideal (14 etats) — cf ``GFM2.m``.
+GFM a statisme 2e ordre, bus DC ideal (14 etats) — cf GFM2.m.
 
 - **Parametres** : `R1_pu`, `L1_pu`, `C_pu`, `R2_pu`, `L2_pu`, `mp`, `nq`, `wf_p`, `wf_q`, `wff`, `Kffi`, `Kffv`, `KpVL`, `KiVL`, `KpCL`, `KiCL`, `kS`, `wb`, `Imax`, `Taw`, `mode_lim`, `Mmax`, `Taw_v`, `mode_vsat`, `Rv_pu`, `Lv_pu`, `zv_dyn`, `kRv`, `XsurR_vi`, `I_vi`, `dI_vi`, `wc`
 - **Etats** : `isd`, `isq`, `igd`, `igq`, `ved`, `veq`, `pm`, `Dw`, `theta`, `qm`, `M_VLd`, `M_VLq`, `M_CLd`, `M_CLq`
@@ -2136,7 +2136,7 @@ $$
 
 ## GFM3
 
-GFM a statisme 1er ordre, bus DC dynamique (15 etats) — cf ``GFM3.m``.
+GFM a statisme 1er ordre, bus DC dynamique (15 etats) — cf GFM3.m.
 
 - **Parametres** : `R1_pu`, `L1_pu`, `C_pu`, `R2_pu`, `L2_pu`, `mp`, `nq`, `wf_p`, `wf_q`, `wff`, `Kffi`, `Kffv`, `KpVL`, `KiVL`, `KpCL`, `KiCL`, `kS`, `wb`, `Imax`, `Taw`, `mode_lim`, `Mmax`, `Taw_v`, `mode_vsat`, `Rv_pu`, `Lv_pu`, `zv_dyn`, `kRv`, `XsurR_vi`, `I_vi`, `dI_vi`, `Cdc_pu`, `Gdc_pu`, `Tdc`, `Kpdc`
 - **Etats** : `isd`, `isq`, `igd`, `igq`, `ved`, `veq`, `vdc`, `idc`, `pm`, `theta`, `qm`, `M_VLd`, `M_VLq`, `M_CLd`, `M_CLq`
@@ -2237,7 +2237,7 @@ $$
 
 ## GFM4
 
-GFM a statisme 2e ordre, bus DC dynamique (16 etats) — cf ``GFM4.m``.
+GFM a statisme 2e ordre, bus DC dynamique (16 etats) — cf GFM4.m.
 
 - **Parametres** : `R1_pu`, `L1_pu`, `C_pu`, `R2_pu`, `L2_pu`, `mp`, `nq`, `wf_p`, `wf_q`, `wff`, `Kffi`, `Kffv`, `KpVL`, `KiVL`, `KpCL`, `KiCL`, `kS`, `wb`, `Imax`, `Taw`, `mode_lim`, `Mmax`, `Taw_v`, `mode_vsat`, `Rv_pu`, `Lv_pu`, `zv_dyn`, `kRv`, `XsurR_vi`, `I_vi`, `dI_vi`, `wc`, `Cdc_pu`, `Gdc_pu`, `Tdc`, `Kpdc`
 - **Etats** : `isd`, `isq`, `igd`, `igq`, `ved`, `veq`, `vdc`, `idc`, `pm`, `Dw`, `theta`, `qm`, `M_VLd`, `M_VLq`, `M_CLd`, `M_CLq`
@@ -2342,7 +2342,7 @@ $$
 
 ## GFL1
 
-GFL a boucles P/Q, bus DC ideal (12 etats) — cf ``GFL1.m``.
+GFL a boucles P/Q, bus DC ideal (12 etats) — cf GFL1.m.
 
 - **Parametres** : `R1_pu`, `L1_pu`, `C_pu`, `R2_pu`, `L2_pu`, `KpCL`, `KiCL`, `Kffv`, `wff`, `Kppll`, `Kipll`, `kS`, `wb`, `Imax`, `Taw`, `mode_lim`, `Mmax`, `Taw_v`, `mode_vsat`, `Kpp`, `Kip`, `Kpq`, `Kiq`
 - **Etats** : `isd`, `isq`, `igd`, `igq`, `ved`, `veq`, `M_d`, `M_q`, `M_CLd`, `M_CLq`, `M_pll`, `theta_pll`
@@ -2440,7 +2440,7 @@ $$
 
 ## GFL2
 
-GFL a boucle vdc/Q, bus DC dynamique (14 etats) — cf ``GFL2.m``.
+GFL a boucle vdc/Q, bus DC dynamique (14 etats) — cf GFL2.m.
 
 - **Parametres** : `R1_pu`, `L1_pu`, `C_pu`, `R2_pu`, `L2_pu`, `KpCL`, `KiCL`, `Kffv`, `wff`, `Kppll`, `Kipll`, `kS`, `wb`, `Imax`, `Taw`, `mode_lim`, `Mmax`, `Taw_v`, `mode_vsat`, `Kpdc`, `Kidc`, `Kpq`, `Kiq`, `Cdc_pu`, `Gdc_pu`, `Tdc`
 - **Etats** : `isd`, `isq`, `igd`, `igq`, `ved`, `veq`, `vdc`, `idc`, `M_d`, `M_q`, `M_CLd`, `M_CLq`, `M_pll`, `theta_pll`

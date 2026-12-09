@@ -1,0 +1,21 @@
+{
+ "genre": "equipement",
+ "nom": "Line",
+ "titre": "Ligne R-L (deux ports alternatifs)",
+ "description": "Ligne de transmission R-L (rapport unitaire) : la branche dynamique de Branch, n = 1.",
+ "classe": {
+  "herite": "Branch",
+  "constructeur": {"bus": ["bus_from", "bus_to"], "arguments": ["R", "X", "wb"]},
+  "catalogue": true
+ },
+ "reglages": [
+  {"nom": "n", "expr": "1.0"}
+ ],
+ "load_flow": {
+  "type": "branche",
+  "R": "R",
+  "X": "X",
+  "n": "n"
+ },
+ "descriptions": {}
+}

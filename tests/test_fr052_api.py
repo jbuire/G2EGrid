@@ -1,8 +1,8 @@
 """FR-052, routes de l'API des equations modifiables (transport reel,
 ``fastapi.testclient``) : reseau, element, modifier, ajouter, supprimer,
-revenir, verifier, depuis_schema, vers_blocs, et ``detail="liste"`` de
-``/api/blocs/depuis_element``. Chaque route a un cas nominal et un cas
-d'erreur : 422 avec un message en francais, jamais de trace."""
+revenir, verifier. Chaque route a un cas nominal et un cas d'erreur : 422 avec
+un message en francais, jamais de trace. Les routes des schemas-blocs ont
+disparu (404)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
 import g2egrid.reseau.catalogue as cat
-from g2egrid.elements import blocs as B
+from g2egrid.elements import modele_json
 from g2egrid.reseau.catalogue import charger
 from g2egrid.reseau.tables import tables_vers_json
 from g2egrid_api.app import app
@@ -29,7 +29,7 @@ def smib_gfl():
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(cat, "DOSSIER_RESEAUX", tmp_path)
     c = TestClient(app, headers={"Host": "127.0.0.1"})
-    if c.get("/api/blocs/types").status_code == 403:
+    if c.get("/api/catalogue/equipements").status_code == 403:
         pytest.skip("atelier protege par jeton dans cet environnement")
     return c
 
@@ -53,11 +53,17 @@ def test_element_et_erreur(client, smib_gfl):
     assert r.status_code == 200
     m = r.json()["modele"]
     assert m["genre"] == "equations" and m["etats"][0]["derivee"]
+    # un noeud ne se modifie pas : ses equations compilees se LISENT, avec la
+    # raison (la fiche montre les equations de tous les elements)
     r = client.post(
         "/api/equations/element",
         json={"tables": smib_gfl, "element": "bus1"},
     )
-    assert r.status_code == 422 and "ne se modifie pas" in r.json()["detail"]
+    assert r.status_code == 200
+    d = r.json()
+    assert d["modele"] is None and "noeud" in d["pourquoi"]
+    assert {li["variable"] for li in d["lignes"]} >= {"vd", "vq"}
+    assert not any(li["modifiable"] for li in d["lignes"])
 
 
 def _modifier(client, tables, expr="2*Kipll*veq"):
@@ -154,7 +160,7 @@ def test_ajouter_et_supprimer(client, smib_gfl):
 
 
 def test_verifier(client):
-    m = B.equations_depuis_element("GFL1")
+    m = modele_json.equations_depuis_element("GFL1")
     r = client.post("/api/equations/verifier", json={"modele": m})
     assert r.status_code == 200 and r.json()["ok"] and r.json()["equations"]
     m["etats"][0]["derivee"] = "inconnu*2"
@@ -162,25 +168,13 @@ def test_verifier(client):
     assert r.status_code == 200 and not r.json()["ok"] and r.json()["message"]
 
 
-def test_depuis_schema_et_vers_blocs(client):
-    r = client.post(
-        "/api/equations/depuis_schema", json={"schema_bloc": B.schema_gfl()}
-    )
-    assert r.status_code == 200
-    m = r.json()["modele"]
-    assert m["genre"] == "equations"
-    r = client.post("/api/equations/vers_blocs", json={"modele": m})
-    assert r.status_code == 200 and r.json()["schema"]["blocs"]
-    r = client.post("/api/equations/depuis_schema", json={"schema_bloc": {"blocs": []}})
-    assert r.status_code == 422
-
-
-def test_blocs_depuis_element_liste_et_compiler(client):
-    r = client.post(
-        "/api/blocs/depuis_element", json={"classe": "GFL1", "detail": "liste"}
-    )
-    assert r.status_code == 200
-    m = r.json()["modele"]
-    assert m["genre"] == "equations" and r.json()["schema"] == m
-    r = client.post("/api/blocs/compiler", json={"schema_bloc": m})
-    assert r.status_code == 200 and len(r.json()["etats"]) == 12
+def test_les_routes_des_schemas_blocs_ont_disparu(client):
+    for route in (
+        "/api/equations/depuis_schema",
+        "/api/equations/vers_blocs",
+        "/api/blocs/depuis_element",
+        "/api/blocs/compiler",
+        "/api/blocs/remplacer",
+    ):
+        assert client.post(route, json={}).status_code in (404, 405), route
+    assert client.get("/api/blocs/types").status_code == 404

@@ -1,6 +1,6 @@
 # Interface web
 
-Un atelier de reseaux : on construit un reseau au glisser-deposer, et on le
+L'atelier de G2Egrid, un atelier de reseaux : on construit un reseau au glisser-deposer, et on le
 fait passer par le load flow, l'analyse modale et la simulation temporelle --
 les deux voies, lineaire et non lineaire.
 
@@ -63,18 +63,17 @@ fonctionnement, on lit les modes, on fait varier, on simule.
 |---|---|
 | **Reseau** | construire le reseau, caracteristiques nominales : bus, lignes, transformateurs, machines, convertisseurs, continu, zones. Schema unifilaire (**Creation graphique**) ou tables (**Creation par tables**, ci-dessous). |
 | *Creation par tables* | les **matrices de construction** (`Y_DER`, `T_Lines_pu`, `T_SMs`...), editables, **en miroir du schema** : modifier une cellule redessine le schema, poser un equipement ajoute ses lignes ; cliquer une ligne la montre sur le schema, et ce qui est selectionne dans l'onglet Reseau est surligne ici avec les lignes qui touchent le meme bus. |
-| **Point de fonctionnement** | le type de chaque bus (slack, PV, PQ) et ses consignes ; **« tout le reste en PQ »** autour d'un slack choisi (les PV passent en PQ avec le reactif qu'ils fournissaient : le point ne bouge pas) ; load flow, plan de tension et **transits** sur le schema. |
+| **Point de fonctionnement** | le **recapitulatif** de ce que l'onglet Reseau a fixe, une ligne par equipement -- sources (type de leur bus, slack, PV ou PQ, et consignes V, angle, P, Q), charges R-L et speciales, modeles de charge, cote continu (noeuds, DC/DC, charges) --, chaque consigne modifiable ici comme dans la fiche de l'equipement (ce sont les memes cellules), et ce que le load flow en donne (tension, angle, P et Q) ; le load flow se calcule a l'ouverture de l'onglet et le bouton le relance ; **« tout le reste en PQ »** autour d'un slack choisi (les PV passent en PQ avec le reactif qu'ils fournissaient : le point ne bouge pas) ; plan de tension et **transits** sur le schema. |
 | **Modes** | le **T_eig** des notebooks (Re, Im, f propre, f amortie, zeta, trois etats participants) et la carte des valeurs propres, **axes au choix** (Re / Im, Re / f, f / zeta...). Cliquer un mode ouvre sa forme modale et ses sensibilites. |
 | **Variations** | faire varier un parametre et suivre les modes : on choisit un **element** (SM2, L3_5_7, la charge du bus 5...), puis l'un de ses **parametres** (colonnes de sa table, consignes P/Q/V, reglages) ; De et A reprennent leur valeur par defaut -- de 0,5 a 1,5 fois la valeur actuelle -- a chaque nouveau parametre. Lieu des racines dans le plan (Re, Im), marge, valeur critique. |
 | **Robustesse** | quels modes bougent le plus quand la puissance varie ou qu'un element declenche (N-1) : plan complexe du cas de base et de ses variantes, classement des modes, detail par perturbation. |
-| **Limites et impedances** | **continuation d'un parametre** (element et parametre au choix : max Re du spectre et lieu des modes que le parametre deplace, bifurcations raffinees) et **boucle mineure** d'un convertisseur (lieux caracteristiques autour de -1, echelle compressee, impedances du reste et du convertisseur, bandes non passives, verdict). |
 | **Simplifications** | les hypotheses de simplification du calcul des modes : rendre des dynamiques algebriques (dx/dt = 0), par type d'equipement ou par equipement ; les modes sans puis avec. |
-| **Temporel** | echelon ou scenario (avec sa **frise** : glisser un evenement change son instant), voie lineaire / non lineaire, mesures physiques, **rejeu** sur le schema colore par la tension simulee. |
-| **Evenements** | les grandeurs electriques **apres** un evenement transitoire ou de consigne : tension de chaque bus, P et Q des unites, frequence ; relais de surtension et cascades en regimes permanents successifs. |
+| **Temporel** | echelon ou scenario (avec sa **frise** : glisser un evenement change son instant), **modele** lineaire, non lineaire ou les deux, **solveur** (Radau, BDF2) ; a droite, la colonne des **variables affichables** -- consignes et mesures --, chacune cochee sur le graphe de son choix (**plusieurs graphes**) ; tout l'onglet en **pu ou en SI**. Le modele non lineaire garde toujours ses non-linearites (limitations, saturations, butees). |
+| **Evenements** | les grandeurs electriques **apres** un evenement transitoire ou de consigne : tension de chaque bus (temps hors de [0.9, 1.1] pu), P et Q des unites, frequence ; relais de surtension et cascades en regimes permanents successifs. Toujours le **modele non lineaire**, toutes ses non-linearites actives (limitations, saturations, protections), integre par BDF2 : seuls la duree et le pas se reglent. |
 | **Transport / distribution** | ce que la **dynamique de la distribution** change au transport : modes deplaces, part de la distribution dans chaque mode, modes crees ou degrades, et poste par poste. **Ajouter des GFL au hasard** dans la distribution ; **modele complet ou modeles reduits** (transport seul avec ses distributions en charges R-L ou hybrides, chaque distribution seule derriere un bus infini et son impedance de Thevenin) ; **balayage de penetration**. Reseaux a zones : `wscc9_cigre6`, `ieee14_ieee33`, `wscc3sm_zones`. Voir le guide *Transport et distribution*. |
-| **Equations** | la **liste globale** des equations dynamiques `dx/dt = f(x, u)` de tous les equipements, **modifiables sur place** (filtres par equipement et par genre, recherche, LaTeX). Modifier l'equation d'un equipement natif le remplace par son modele a equations ; « Revenir au modele natif » le rend. La meme liste, restreinte a un equipement et avec ses parametres, est dans sa fiche et ses proprietes. Voir [`docs/guide/equations_modifiables.md`](../docs/guide/equations_modifiables.md). |
-| **Blocs** | l'editeur de **schemas-blocs** : palette de blocs elementaires (somme, gain, integrateur, premier ordre, PI, PID...), liens, **sous-systemes** (regrouper, entrer, remonter), compilation en equations, bibliotheque de modeles partagee entre les reseaux. « Editer en blocs » ouvre un equipement du reseau (GFL, GFM, machine...) en blocs ; « Remplacer par son modele a blocs » le met a sa place. Voir [`docs/guide/schemas_blocs.md`](../docs/guide/schemas_blocs.md). |
-| **Code** | le script Python qui reprend le reseau (un `Atelier`), et les exports notebook / MATLAB / **MATPOWER**. |
+| **Equations** | la **liste globale** des equations dynamiques `dx/dt = f(x, u)` de tous les equipements, **modifiables sur place** (filtres par equipement et par genre, recherche, LaTeX). Modifier l'equation d'un equipement natif le remplace par son modele a equations ; « Revenir au modele natif » le rend. Tous les equipements se modifient : un convertisseur raccorde a un bus continu (GFM3DC, GFL2DC, MMC), un convertisseur DC/DC, une charge continue, une reactance shunt se modifient **sur place** -- sa ligne reste (bus continu, mode, load flow), ses equations modifiees vont dans `EQUATIONS_PAR_ELEMENT`. La meme liste, restreinte a un equipement, est dans sa fiche et ses proprietes ; celles d'un noeud ou d'une branche s'y lisent. Voir [`docs/guide/equations_modifiables.md`](../docs/guide/equations_modifiables.md). |
+| **Catalogue** | le **catalogue d'equipements** : la bibliotheque de modeles, partagee entre les reseaux, vue comme une liste d'equipements. **Un fichier JSON = un equipement** (en equations : etats, derivees, variables, consignes, parametres, sorties et leurs descriptions) : ceux de `g2egrid/equipements/` sont **livres** (suivis par git), ceux que l'atelier enregistre vont dans sa bibliotheque ; la liste se relit a chaque ouverture de l'onglet, un fichier depose y apparait, un fichier illisible avec son erreur. Les equipements natifs y sont livres en equations, un fichier par classe (machine synchrone, groupe electrogene, formeurs et suiveurs de reseau, bus infini, charges R-L, P et I, charge pilotee d'un centre de donnees ; convertisseurs a port continu GFM3DC, GFM4DC, GFL2DC, MMC, onduleur VF ; source, charges, DC/DC et batterie continus). La colonne **Ports** dit le genre de chaque port (AC, DC, AC + DC) : un equipement continu se pose sur un bus continu, un convertisseur sur un bus alternatif avec son bus continu et sa ligne de `T_VSCs`. **Creer** un equipement depuis un modele natif, ecrit en equations avec ses parametres par defaut (ou depuis la source P-Q d'exemple) ; **Modifier** l'ouvre sous la liste -- ses equations et ses parametres, ou son JSON --, chaque modification compilee a blanc par le serveur avant d'etre gardee (« Enregistrer dans la bibliotheque » la range) ; **Poser sur le reseau** puis cliquer un bus ; la palette de l'onglet Reseau propose les memes equipements. Voir [`docs/guide/equipements_json.md`](../docs/guide/equipements_json.md). API : `GET/POST /api/catalogue/equipements`, `/api/catalogue/bibliotheque`. |
+| **Code** | le script qui reprend le reseau, en **Python** (un `Atelier`) ou en **MATLAB G2Elin V2** (au gabarit des scripts de `matlab/G2Elin_V2/reseaux_test` : parametres de l'etude, description du reseau, construction et load flow, reglages des equipements, analyse petit-signal), et les exports notebook / fichier reseau MATLAB / **MATPOWER**. |
 | **Documentation** | cette documentation (Sphinx), servie par l'atelier ; le bouton *Voir dans la documentation* des equations d'un modele y mene. Si elle n'est pas construite, un bouton la construit. |
 
 ## Les cartes des modes
@@ -140,7 +139,63 @@ Dans les **proprietes** d'une unite :
 - **Parametres** : toutes les valeurs de la famille, pre-remplies de leurs
   valeurs par defaut ; une valeur modifiee s'affiche en gras et ne vaut que
   pour ce bus. Le reglage des boucles par intention et les donnees
-  constructeur y sont regroupes.
+  constructeur y sont regroupes. « Charger les parametres par defaut » rend
+  les valeurs initiales (le modele, la loi, la commande et les dynamiques
+  restent). Un element sans reglages de famille (ligne, transformateur,
+  charge, bus infini, element continu, element a modele) a la meme section
+  *Parametres* que sa fiche.
+
+**Fiche d'un element** (double-clic sur le schema, ou bouton *Fiche* des
+proprietes) : quatre sections, et seulement elles.
+
+- **Point de fonctionnement** : ce qui fixe l'equipement au load flow,
+  modifiable sur place -- une source, le type de son bus et ses consignes
+  (`Y_DER` : V, angle, P, Q, actives selon le type) ; une charge R-L, sa
+  puissance P et Q (`Pl_W`, `Ql_var` de son bus ; un reactif nul ou negatif
+  est refuse : une R-L ne le consomme pas) ; une charge speciale, sa ligne de
+  `T_Loads` ; un modele de charge, ses parametres de puissance ; le cote
+  continu, la consigne du noeud ou la puissance du DC/DC ou de la charge --,
+  puis ce que le load flow en donne : la tension et l'angle de son bus, la
+  puissance qu'il produit ou consomme, la tension de son noeud continu. Le
+  **comportement par defaut** d'une source -- la cle `load_flow` de son
+  fichier : slack pour une machine synchrone ou un bus infini, PV pour un
+  formeur, PQ pour un suiveur -- est celui que prend son bus quand on la pose ;
+  la fiche le rappelle et *Revenir au comportement par defaut* le retablit
+  (un slack est unique dans son ile : l'ancien devient PV). Une
+  **charge R-L** montre en plus l'impedance qui consomme sa puissance a la
+  tension du load flow, `R + jX = |V|^2/conj(P + jQ)`, en pu de la base du
+  reseau et en ohms, et son inductance `L = X/(2.pi.f0)` en mH : on regle sa
+  puissance, R et L suivent.
+- **Equations** `dx/dt = f(x, u)` : modifiables sur place pour tout
+  equipement, port continu compris (voir l'onglet Equations) ; a lire pour un
+  noeud ou une branche, avec la raison.
+- **Parametres** : la valeur de chacun, quelques mots qui le decrivent, et sa
+  valeur par defaut au survol. Une valeur se modifie sur place : un reglage
+  de famille d'une machine ou d'un convertisseur s'ecrit pour son bus
+  (`PARAMS_PAR_BUS`, comme dans les proprietes, les gains qui en dependent
+  suivent) ; tout autre parametre -- un gain, la reactance d'une ligne, la
+  resistance d'un bus infini -- s'ecrit pour l'element seul
+  (`PARAMS_PAR_ELEMENT`, applique apres sa construction). La **puissance
+  nominale** vient en tete : `Sn` en MVA (machine, convertisseur, bus infini,
+  transformateur, element a modele), `Pn` en MW pour un DC/DC ; elle s'ecrit
+  sur la ligne de sa table (`Sn_VA`, `Pn_W`), la ou l'assembleur la lit, et
+  `kS = Sn/Sb` la suit. Une valeur grisee
+  ne se modifie pas : fournie par le reseau, recalee au point de
+  fonctionnement, drapeau d'evenement, puissance programmee du load flow ;
+  le survol dit laquelle. « Charger les parametres par defaut » retire ce que
+  la fiche et les proprietes ont ecrit pour l'element (la puissance nominale,
+  donnee de la table, reste).
+- **Symboles** : chaque symbole des equations (etat, variable algebrique,
+  entree, consigne, sortie), decrit de meme, avec sa valeur a l'equilibre
+  pour un etat.
+
+Sur le **schema**, chaque equipement et chaque transformateur porte sa
+puissance nominale a cote de son symbole ; la case *puissances nominales* de
+la palette (section *Affichage*) la masque.
+
+Les descriptions sont ecrites une fois, en francais et en anglais, dans
+`g2egrid/elements/descriptions.py` ; un test verifie que chaque nom de chaque
+classe en a une.
 
 **Copier-coller** : selectionner une machine, *Copier* (Ctrl+C), puis *Coller*
 (Ctrl+V) et cliquer un bus. La machine arrive avec son transformateur, ses
@@ -255,7 +310,23 @@ puis ouvrir le reseau dans l'interface ::
     a.equipement("GFM1", b2, Sn_VA=100e6, P_W=50e6)
     a.enregistrer("demo")                  # visible aussitot dans le catalogue
 
-L'onglet **Code** produit le script correspondant au reseau ouvert.
+L'onglet **Code** produit le script correspondant au reseau ouvert, en Python
+ou en MATLAB. Le script **G2Elin V2** (`POST /api/code/matlab`,
+`g2egrid/formats/script_matlab.py`) suit le gabarit de
+`matlab/G2Elin_V2/reseaux_test/wscc/WSCC_script.m` : Section I (analyse
+petit-signal, tableau et trace des valeurs propres, reponse indicielle sur la
+premiere unite), Section II (les treize tables de `buildFromMatrices` et ses
+tables optionnelles -- shunts, charges a courant ou a puissance constants,
+reseau continu --, les memes que le fichier reseau `.m`), Section III
+(construction, puis les reglages des equipements -- chaque parametre dont la
+valeur effective differe du defaut de sa classe, gains de boucle compris, pose
+sur l'objet --, load flow), Section IV (analyse petit-signal). Ce qui n'a pas
+d'equivalent dans G2Elin V2 (parametre d'une branche, loi de commande,
+dynamique supprimee, element a modele) est dit sous le bouton et en
+commentaire. Le reseau continu passe (`core/continu` de G2Elin V2, verifie par
+`reseaux_test/continu/test_export.m`), sauf ce que G2Elin V2 ne porte pas
+encore -- modes de station `Vtheta`, `droop`, `droopI`, MMC, statisme Q-V des
+stations --, qui fait refuser le reseau, comme pour le fichier reseau.
 
 ## Etats bruts et mesures
 
@@ -267,14 +338,25 @@ trajectoire : `V_busN`, `angle_busN`, `f_busN` et `fm_busN` (filtree sur une
 periode), `P_<element>` et `Q_<element>`, et les quatre transits d'une
 branche.
 
-Elles ne sont rendues que sur la voie **non lineaire** : elles se
-reconstruisent a partir des `(x, z, u, y)` re-resolus a chaque instant, ce
-qu'une exponentielle de matrice sur les etats ne fournit pas.
+Sur le modele **non lineaire**, elles se reconstruisent a partir des
+`(x, z, u, y)` re-resolus a chaque instant. Sur le modele **lineaire**
+(`mesures_lineaires`), chaque mesure est celle du modele linearise : sa
+valeur d'equilibre plus sa derivee dans la direction de la reponse lineaire
+des etats (difference centree, variables algebriques re-resolues de part et
+d'autre, consigne comprise). Un reseau a noeuds ideaux n'a pas de mesures
+lineaires : ses tensions ne se re-resolvent pas a etat fige, et l'onglet le
+dit.
 
-De meme, **la voie lineaire ne suit qu'un echelon unique** : sa reponse est
+L'onglet Temporel ne trace que des **consignes** (la valeur de l'entree,
+equilibre plus scenario) et des **mesures** ; les etats bruts restent dans
+l'API (`etats`, `series`). Les unites (`/api/signaux`, champ `unites`) :
+une tension en pu de son bus ou en kV, une puissance en pu du reseau ou en
+MW / Mvar (une consigne de puissance en pu de son equipement), une frequence
+en pu de f0 ou en Hz.
+
+De meme, **le modele lineaire ne suit qu'un echelon unique** : sa reponse est
 calculee en forme close. Des que le scenario compte plusieurs evenements, ou
-une rampe, elle est omise -- et l'interface le dit -- plutot que rendue
-fausse.
+une rampe, il est omis -- et l'interface le dit -- plutot que rendu faux.
 
 Attention a la consigne perturbee : `w_ref` vient en tete de la liste des
 entrees parce que c'est l'entree **globale**, la pulsation du repere. Un
@@ -484,8 +566,8 @@ distincts, et plusieurs statismes : l'accord automatique des commandes ne
 retire plus une reference posee (il n'en installe une que s'il n'y en a
 aucune, ni statisme, ni batterie).
 
-**Balayer les statismes** : onglet *Limites et impedances*, carte
-*Statismes Vdc-P*. Le `k` de toutes les stations en statisme (ou d'une
+**Balayer les statismes** (sans onglet dans l'atelier : en Python ou par
+l'API). Le `k` de toutes les stations en statisme (ou d'une
 seule) est multiplie par un facteur, en echelle logarithmique ; a chaque pas,
 load flow, equilibre et spectre. Trois traces : la puissance de chaque
 convertisseur a port continu (le partage que fixent les statismes ; traits
@@ -801,7 +883,7 @@ du catalogue suivent exactement le meme chemin.
 | `POST /api/valider` | les problemes du reseau, avec leur gravite et leur reparation quand il y en a une, et les convertisseurs hors limite au point de fonctionnement |
 | `POST /api/reparer` | applique une reparation (`action`, `args`) ; rend les tables |
 | `POST /api/elements` | les elements assembles et leurs parametres |
-| `POST /api/fiche` | la fiche d'un element (`table`, `index`) : ses equations ordonnees par sous-systeme, la valeur de ses parametres et, si le load flow converge, son point d'equilibre |
+| `POST /api/fiche` | la fiche d'un element (`table`, `index`) : son point de fonctionnement au load flow (`point` : tension et angle de son bus, puissance produite ou consommee, tension de son noeud continu, impedance R, X et inductance L d'une charge R-L), ses parametres (valeur, defaut, description, ou s'ecrit une modification ou pourquoi elle est impossible), les symboles de ses equations (decrits, valeur a l'equilibre), ce que retire « Charger les parametres par defaut » et les traductions anglaises |
 | `POST /api/taches/{genre}` | lance une tache de fond : `robustesse`, `statismes`, `continuation`, `impedance`, `rapport`, `apres_evenement`, `cascade` ; rend son identifiant |
 | `GET /api/taches` | les taches en cours et recentes |
 | `GET /api/taches/{id}` | l'etat d'une tache, et son resultat si elle est finie |
@@ -840,12 +922,9 @@ du catalogue suivent exactement le meme chemin.
 | `GET /api/equations/{nom}` | les equations d'un modele, en LaTeX et en texte SymPy |
 | `POST /api/equations/reseau`, `/element` | la liste globale des equations du reseau ; le modele a equations d'un element |
 | `POST /api/equations/modifier`, `/ajouter`, `/supprimer`, `/parametre`, `/revenir` | l'edition : rend les nouvelles tables et l'emplacement de l'element (`table`, `index`) |
-| `POST /api/equations/verifier`, `/depuis_schema`, `/vers_blocs` | compilation a blanc d'un modele ; passages entre schema-bloc et modele a equations |
-| `GET /api/blocs/types` | les types de blocs et leurs champs (la palette en est construite) |
-| `POST /api/blocs/compiler` | les variables et les equations d'un schema-bloc |
-| `POST /api/blocs/regrouper`, `/degrouper`, `/aplatir` | sous-systemes |
-| `POST /api/blocs/depuis_element`, `/remplacer` | le schema-bloc d'une classe ou d'un element du reseau ; le meme, mis a la place de l'element |
-| `GET`, `POST /api/blocs/bibliotheque`, `GET`, `DELETE /api/blocs/bibliotheque/{nom}` | la bibliotheque de modeles |
+| `POST /api/equations/verifier` | compilation a blanc d'un modele a equations |
+| `GET`, `POST /api/catalogue/equipements` | les equipements du catalogue et les modeles natifs d'ou en creer un ; creer un equipement |
+| `GET`, `POST /api/catalogue/bibliotheque`, `GET`, `DELETE /api/catalogue/bibliotheque/{nom}` | la bibliotheque de modeles (fichiers livres et enregistres) |
 | `GET /api/doc`, `POST /api/doc/construire` | la documentation est-elle construite ; la construire en tache de fond |
 | `POST /api/cache/vider` | vide le cache des reseaux assembles |
 
@@ -864,5 +943,5 @@ du catalogue suivent exactement le meme chemin.
 - **Teste dans un vrai navigateur** : `tests/e2e/` lance un serveur avec jeton
   et rejoue dans Chromium (Playwright) les gestes principaux -- porte fermee
   sans jeton, annuler / retablir, reparer, mode sur le schema, continuation
-  en tache, ouverture d'un `.m`, rapport telecharge puis rouvert, frise et rejeu.
+  en tache, ouverture d'un `.m`, rapport telecharge puis rouvert, frise du scenario.
   `uv sync --all-extras --group e2e`, puis `uv run pytest tests/e2e`.

@@ -1,0 +1,51 @@
+{
+ "genre": "equipement",
+ "nom": "ReactanceShunt",
+ "titre": "Reactance shunt (branche R-L vers la terre)",
+ "description": "Reactance shunt : une branche R-L vers la terre, a admittance constante. B est la susceptance nominale en pu systeme (negative) ; X = 1/|B| et R = X/XR. Au load flow, c'est une admittance du Y-bus : sa consommation suit |V|^2, comme celle d'un condensateur. Un condensateur, lui, s'ajoute a la capacite du noeud (T_Shunts a B > 0).",
+ "classe": {
+  "catalogue": false,
+  "hors_catalogue": "elle se pose par T_Shunts (B < 0) : une admittance du Y-bus, sans consigne a caler",
+  "constructeur": {"bus": ["bus"], "arguments": ["B", "wb"], "options": {"XR": 50.0}},
+  "attributs": {"B": "float(B)"},
+  "attributs_classe": {"passif": true, "model_name": "ReactanceShunt"}
+ },
+ "reglages": [
+  {"erreur": "{nom}: B = {B:g} pu ; une reactance a une susceptance NEGATIVE (un condensateur s'ajoute a la capacite du noeud)", "si": "float(B) >= 0.0"},
+  {"nom": "X", "expr": "1.0/abs(float(B))"},
+  {"nom": "R", "expr": "X/float(XR)"}
+ ],
+ "parametres_modele": ["R", "X", "wb"],
+ "ports": [
+  {"nom": "t", "type": "AC"}
+ ],
+ "consignes": [],
+ "etats": [
+  {"nom": "i_d", "derivee": "(wb/X)*(vd_t - R*i_d + w_ref*X*i_q)"},
+  {"nom": "i_q", "derivee": "(wb/X)*(vq_t - R*i_q - w_ref*X*i_d)"}
+ ],
+ "algebriques": [],
+ "sorties": [
+  {"nom": "id_t", "expr": "-i_d"},
+  {"nom": "iq_t", "expr": "-i_q"},
+  {"nom": "p", "expr": "vd_t*i_d + vq_t*i_q"},
+  {"nom": "q", "expr": "vq_t*i_d - vd_t*i_q"}
+ ],
+ "initialisation": [
+  {"nom": "courant", "expr": "V_t/complex(R, X)"},
+  {"nom": "i_d", "expr": "real(courant)"},
+  {"nom": "i_q", "expr": "imag(courant)"}
+ ],
+ "admittance_ybus": "1.0/complex(R, X)",
+ "descriptions": {
+  "R": {"fr": "resistance de la reactance shunt [pu]", "en": "resistance of the shunt reactor [pu]"},
+  "X": {"fr": "reactance de la reactance shunt [pu]", "en": "reactance of the shunt reactor [pu]"},
+  "wb": {"fr": "pulsation de base du reseau, 2.pi.f0 [rad/s]", "en": "base angular frequency of the network, 2.pi.f0 [rad/s]"},
+  "i_d": {"fr": "courant de la reactance, axe D [pu]", "en": "reactor current, D axis [pu]"},
+  "i_q": {"fr": "courant de la reactance, axe Q [pu]", "en": "reactor current, Q axis [pu]"},
+  "id_t": {"fr": "courant injecte au bus (cote t), axe D, pu base reseau", "en": "current injected into the bus (side t), D axis, pu network base"},
+  "iq_t": {"fr": "courant injecte au bus (cote t), axe Q, pu base reseau", "en": "current injected into the bus (side t), Q axis, pu network base"},
+  "p": {"fr": "puissance active (mesure) [pu]", "en": "active power (measurement) [pu]"},
+  "q": {"fr": "puissance reactive (mesure) [pu]", "en": "reactive power (measurement) [pu]"}
+ }
+}

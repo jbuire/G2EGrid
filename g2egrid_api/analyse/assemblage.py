@@ -5,14 +5,16 @@ Partie de :mod:`g2egrid_api.analyse` (ancien ``analyse.py``, decoupe le 2026-10-
 from __future__ import annotations
 
 import numpy as np
-from g2egrid.reseau.tables import TABLES, Tables, assembler, tables_depuis_json
-from ._commun import Assemble, _CACHE, _CACHE_MAX, _empreinte
 
+from g2egrid.reseau.tables import TABLES, Tables, assembler, tables_depuis_json
+
+from ._commun import _CACHE, _CACHE_MAX, Assemble, _empreinte
 
 # ------------------------------------------------------------- assemblage
 #: les colonnes qui portent un numero de bus, et le reseau (alternatif ou
 #: continu) auquel il doit appartenir, par table. Une table absente d'ici
-#: n'en porte pas (``T_VSCs`` a deux : voir :func:`references_inconnues`).
+#: n'en porte pas (``T_VSCs`` a deux ; ``T_Blocs`` depend des ports de son
+#: modele : voir :func:`references_inconnues`).
 _BUS_ALTERNATIF = {
     "T_Lines_SI": ("From", "To"),
     "T_Lines_pu": ("From", "To"),
@@ -27,7 +29,6 @@ _BUS_ALTERNATIF = {
     "T_GFL1s": ("BusID",),
     "T_GFL2s": ("BusID",),
     "T_Loads": ("BusID",),
-    "T_Blocs": ("BusID",),
     "T_VSCs": ("BusAC",),
 }
 _BUS_CONTINU = {
@@ -39,21 +40,49 @@ _BUS_CONTINU = {
 }
 
 
+def _ports_blocs(t: Tables, ligne: tuple) -> tuple[str, ...]:
+    """Le genre (``AC`` ou ``DC``) des ports du modele d'une ligne de
+    ``T_Blocs``, dans l'ordre ``from``, ``to`` : ``BusID`` est le bus du
+    premier, ``BusTo`` celui du second. Un modele illisible compte pour un
+    port alternatif (l'assemblage dira pourquoi)."""
+    from g2egrid.elements.modele import SchemaInvalide
+    from g2egrid.elements.modele_json import est_modele_equations, lire_ports
+
+    modele = t.MODELES_BLOCS.get(ligne[2]) if len(ligne) > 2 else None
+    if not est_modele_equations(modele):
+        return ("AC",)
+    try:
+        return tuple(pt.genre for pt in lire_ports(modele))
+    except SchemaInvalide:
+        return ("AC",)
+
+
 def references_inconnues(t: Tables) -> list[str]:
     """Les lignes de tables qui nomment un bus qui n'existe pas.
 
     Un numero de bus faux (une ligne vers le bus 99 quand le reseau s'arrete
     a 9) levait un ``KeyError`` que l'API rendait sous la forme ``"99"``. On
     le dit avant d'assembler : quelle table, quelle ligne, quel bus, et ou le
-    declarer. Rend une liste vide si tout est coherent.
+    declarer. Rend une liste vide si tout est coherent. Une ligne de
+    ``T_Blocs`` nomme, pour chacun des ports de son modele, un bus du reseau
+    de ce port (``BusID`` pour le premier, ``BusTo`` pour le second).
     """
-    ac = {int(r[0]) for r in t.Y_DER}
-    dc = {int(r[0]) for r in t.T_BusDC}
+    reseaux = {
+        "AC": ({int(r[0]) for r in t.Y_DER}, "Y_DER"),
+        "DC": ({int(r[0]) for r in t.T_BusDC}, "T_BusDC"),
+    }
     out: list[str] = []
-    for tables, connus, ou in (
-        (_BUS_ALTERNATIF, ac, "Y_DER"),
-        (_BUS_CONTINU, dc, "T_BusDC"),
-    ):
+
+    def controler(nom: str, i: int, col: str, b: int, genre: str) -> None:
+        connus, ou = reseaux[genre]
+        if b not in connus:
+            out.append(
+                f"{nom}, ligne n. {i + 1} (colonne {col}) : le bus {b} "
+                f"n'existe pas dans {ou} ; corrigez le numero ou "
+                f"ajoutez ce bus a {ou}"
+            )
+
+    for tables, genre in ((_BUS_ALTERNATIF, "AC"), (_BUS_CONTINU, "DC")):
         for nom, colonnes in tables.items():
             noms = TABLES[nom]
             for i, r in enumerate(getattr(t, nom)):
@@ -62,12 +91,19 @@ def references_inconnues(t: Tables) -> list[str]:
                         b = int(r[noms.index(col)])
                     except (ValueError, TypeError, IndexError):
                         continue  # la forme de la ligne est controlee ailleurs
-                    if b not in connus:
-                        out.append(
-                            f"{nom}, ligne n. {i + 1} (colonne {col}) : le bus {b} "
-                            f"n'existe pas dans {ou} ; corrigez le numero ou "
-                            f"ajoutez ce bus a {ou}"
-                        )
+                    controler(nom, i, col, b, genre)
+    for i, r in enumerate(t.T_Blocs):
+        genres = _ports_blocs(t, r)
+        # un convertisseur sans BusTo est raccorde par T_VSCs
+        for col, k in (("BusID", 1), ("BusTo", 4)):
+            j = 0 if col == "BusID" else 1
+            if j >= len(genres) or len(r) <= k or r[k] in (None, ""):
+                continue
+            try:
+                b = int(r[k])
+            except (ValueError, TypeError):
+                continue
+            controler("T_Blocs", i, col, b, genres[j])
     return out
 
 

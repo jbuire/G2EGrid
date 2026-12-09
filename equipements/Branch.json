@@ -1,0 +1,66 @@
+{
+ "genre": "equipement",
+ "nom": "Branch",
+ "titre": "Branche R-L (classe commune des lignes et des transformateurs)",
+ "description": "Branche R-L dynamique entre deux bus, avec rapport de transformation n (cote f) : le courant de branche est un etat. Courants injectes : -i/n cote f, +i cote t. Classe commune de Line et Transformer, pas un equipement du catalogue.",
+ "classe": {
+  "constructeur": {"bus": ["bus_from", "bus_to"], "arguments": ["R", "X", "wb"], "options": {"n": 1.0}},
+  "catalogue": false,
+  "hors_catalogue": "la classe commune des lignes et des transformateurs : le catalogue propose Line et Transformer",
+  "attributs_classe": {"passif": true, "model_name": "Branch"}
+ },
+ "parametres_modele": ["R", "X", "n", "wb"],
+ "ports": [
+  {"nom": "f", "type": "AC"},
+  {"nom": "t", "type": "AC"}
+ ],
+ "consignes": [],
+ "etats": [
+  {"nom": "i_d", "derivee": "(wb/X)*(vf_d - vd_t - R*i_d + w_ref*X*i_q)"},
+  {"nom": "i_q", "derivee": "(wb/X)*(vf_q - vq_t - R*i_q - w_ref*X*i_d)"}
+ ],
+ "algebriques": [],
+ "definitions": [
+  {"nom": "vf_d", "expr": "vd_f/n"},
+  {"nom": "vf_q", "expr": "vq_f/n"},
+  {"nom": "ifd", "expr": "-i_d/n"},
+  {"nom": "ifq", "expr": "-i_q/n"}
+ ],
+ "sorties": [
+  {"nom": "id_f", "expr": "ifd"},
+  {"nom": "iq_f", "expr": "ifq"},
+  {"nom": "id_t", "expr": "i_d"},
+  {"nom": "iq_t", "expr": "i_q"},
+  {"nom": "p_f", "expr": "vd_f*ifd + vq_f*ifq"},
+  {"nom": "q_f", "expr": "vq_f*ifd - vd_f*ifq"}
+ ],
+ "initialisation": [
+  {"nom": "i", "expr": "(V_f/n - V_t)/complex(R, X)"},
+  {"nom": "i_d", "expr": "real(i)"},
+  {"nom": "i_q", "expr": "imag(i)"}
+ ],
+ "load_flow": {
+  "type": "branche",
+  "R": "R",
+  "X": "X",
+  "n": "n"
+ },
+ "descriptions": {
+  "vf_d": {"fr": "tension du cote f ramenee par le rapport n, axe D [pu]", "en": "side f voltage referred through the ratio n, D axis [pu]"},
+  "vf_q": {"fr": "tension du cote f ramenee par le rapport n, axe Q [pu]", "en": "side f voltage referred through the ratio n, Q axis [pu]"},
+  "ifd": {"fr": "courant injecte au bus f, axe D [pu]", "en": "current injected into bus f, D axis [pu]"},
+  "ifq": {"fr": "courant injecte au bus f, axe Q [pu]", "en": "current injected into bus f, Q axis [pu]"},
+  "R": {"fr": "resistance de la branche, pu base systeme", "en": "branch resistance, pu system base"},
+  "X": {"fr": "reactance de la branche a f0, pu base systeme", "en": "branch reactance at f0, pu system base"},
+  "n": {"fr": "rapport de transformation, cote f (1 pour une ligne)", "en": "turns ratio, side f (1 for a line)"},
+  "wb": {"fr": "pulsation de base du reseau, 2.pi.f0 [rad/s]", "en": "base angular frequency of the network, 2.pi.f0 [rad/s]"},
+  "i_d": {"fr": "courant de la branche, du bus f vers le bus t, axe D [pu]", "en": "branch current, from bus f to bus t, D axis [pu]"},
+  "i_q": {"fr": "courant de la branche, du bus f vers le bus t, axe Q [pu]", "en": "branch current, from bus f to bus t, Q axis [pu]"},
+  "id_f": {"fr": "courant injecte au bus de depart (cote f), axe D, pu base reseau", "en": "current injected into the sending-end bus (side f), D axis, pu network base"},
+  "iq_f": {"fr": "courant injecte au bus de depart (cote f), axe Q, pu base reseau", "en": "current injected into the sending-end bus (side f), Q axis, pu network base"},
+  "id_t": {"fr": "courant injecte au bus (cote t), axe D, pu base reseau", "en": "current injected into the bus (side t), D axis, pu network base"},
+  "iq_t": {"fr": "courant injecte au bus (cote t), axe Q, pu base reseau", "en": "current injected into the bus (side t), Q axis, pu network base"},
+  "p_f": {"fr": "puissance active qui part du bus f [pu]", "en": "active power leaving bus f [pu]"},
+  "q_f": {"fr": "puissance reactive qui part du bus f [pu]", "en": "reactive power leaving bus f [pu]"}
+ }
+}

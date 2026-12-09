@@ -1,0 +1,85 @@
+{
+ "genre": "equipement",
+ "nom": "RLLoad",
+ "titre": "Charge R-L",
+ "description": "Charge R-L serie, impedance equivalente calculee a la tension du load flow, plus une injection de courant commandee en puissance et filtree au premier ordre (entrees dp, dq) : un echelon de puissance propre, sans changer l'impedance. Une inductance demande Q > 0 : un reactif nul ou negatif se modelise par PLoad ou ILoad.",
+ "classe": {
+  "constructeur": {"bus": ["bus"], "arguments": ["P", "Q", "wb"], "options": {"Tf": 0.001}},
+  "attributs": {"P": "float(P)", "Q": "float(Q)"},
+  "attributs_classe": {"passif": true}
+ },
+ "reglages": [
+  {"erreur": "{nom} (RLLoad) : Q = {Q:g} pu. Une charge R-L serie demande Q > 0 (sa reactance vaut V^2.Q/|S|^2 : nulle a Q = 0, negative donc instable a Q < 0). Utiliser PLoad ou ILoad, qui acceptent un reactif nul ou negatif.", "si": "not Q > 0.0"},
+  {"nom": "R", "expr": "1.0"},
+  {"nom": "X", "expr": "1.0"}
+ ],
+ "parametres_modele": ["R", "X", "Tf", "wb"],
+ "ports": [
+  {"nom": "t", "type": "AC"}
+ ],
+ "consignes": ["dp", "dq"],
+ "calage": {"calees": ["dp", "dq"]},
+ "etats": [
+  {"nom": "i_d", "derivee": "(wb/X)*(vd_t - R*i_d + w_ref*X*i_q)"},
+  {"nom": "i_q", "derivee": "(wb/X)*(vq_t - R*i_q - w_ref*X*i_d)"},
+  {"nom": "dp_f", "derivee": "(dp - dp_f)/Tf"},
+  {"nom": "dq_f", "derivee": "(dq - dq_f)/Tf"}
+ ],
+ "algebriques": [],
+ "definitions": [
+  {"nom": "v2", "expr": "vd_t**2 + vq_t**2"},
+  {"nom": "i_pd", "expr": "(dp_f*vd_t + dq_f*vq_t)/v2"},
+  {"nom": "i_pq", "expr": "(dp_f*vq_t - dq_f*vd_t)/v2"},
+  {"nom": "i_ad", "expr": "i_d + i_pd"},
+  {"nom": "i_aq", "expr": "i_q + i_pq"}
+ ],
+ "sorties": [
+  {"nom": "id_t", "expr": "-i_ad"},
+  {"nom": "iq_t", "expr": "-i_aq"},
+  {"nom": "p", "expr": "vd_t*i_ad + vq_t*i_aq"},
+  {"nom": "q", "expr": "vq_t*i_ad - vd_t*i_aq"}
+ ],
+ "initialisation": [
+  {"nom": "S", "expr": "complex(P, Q)"},
+  {"erreur": "{nom}: charge nulle, impedance indefinie", "si": "abs(S) < 1e-12"},
+  {"nom": "Z", "expr": "abs(V_t)**2/conj(S)"},
+  {"recale": "R", "expr": "real(Z)"},
+  {"recale": "X", "expr": "imag(Z)"},
+  {"nom": "courant", "expr": "V_t/Z"},
+  {"nom": "i_d", "expr": "real(courant)"},
+  {"nom": "i_q", "expr": "imag(courant)"},
+  {"nom": "dp_f", "expr": "0.0"},
+  {"nom": "dq_f", "expr": "0.0"},
+  {"nom": "dp", "expr": "0.0"},
+  {"nom": "dq", "expr": "0.0"}
+ ],
+ "injection_programmee": "-complex(P, Q)",
+ "load_flow": {
+  "type": "charge",
+  "P": "P0",
+  "Q": "Q0"
+ },
+ "descriptions": {
+  "P0": {"fr": "puissance active nominale consommee [pu]", "en": "rated active power consumed [pu]"},
+  "Q0": {"fr": "puissance reactive nominale consommee [pu]", "en": "rated reactive power consumed [pu]"},
+  "v2": {"fr": "carre du module de la tension du bus [pu]", "en": "squared magnitude of the bus voltage [pu]"},
+  "i_pd": {"fr": "courant appele par l'echelon de puissance, axe D [pu]", "en": "current drawn by the power step, D axis [pu]"},
+  "i_pq": {"fr": "courant appele par l'echelon de puissance, axe Q [pu]", "en": "current drawn by the power step, Q axis [pu]"},
+  "i_ad": {"fr": "courant total appele par la charge, axe D [pu]", "en": "total current drawn by the load, D axis [pu]"},
+  "i_aq": {"fr": "courant total appele par la charge, axe Q [pu]", "en": "total current drawn by the load, Q axis [pu]"},
+  "R": {"fr": "resistance equivalente de la charge, recalee au load flow [pu]", "en": "equivalent load resistance, set by the load flow [pu]"},
+  "X": {"fr": "reactance equivalente de la charge, recalee au load flow [pu]", "en": "equivalent load reactance, set by the load flow [pu]"},
+  "Tf": {"fr": "constante de temps du filtre de l'echelon de puissance [s]", "en": "time constant of the power step filter [s]"},
+  "wb": {"fr": "pulsation de base du reseau, 2.pi.f0 [rad/s]", "en": "base angular frequency of the network, 2.pi.f0 [rad/s]"},
+  "dp": {"fr": "echelon de puissance active demande [pu]", "en": "requested active power step [pu]"},
+  "dq": {"fr": "echelon de puissance reactive demande [pu]", "en": "requested reactive power step [pu]"},
+  "i_d": {"fr": "courant appele par la charge, axe D [pu]", "en": "current drawn by the load, D axis [pu]"},
+  "i_q": {"fr": "courant appele par la charge, axe Q [pu]", "en": "current drawn by the load, Q axis [pu]"},
+  "dp_f": {"fr": "echelon de puissance active filtre [pu]", "en": "filtered active power step [pu]"},
+  "dq_f": {"fr": "echelon de puissance reactive filtre [pu]", "en": "filtered reactive power step [pu]"},
+  "id_t": {"fr": "courant injecte au bus (cote t), axe D, pu base reseau", "en": "current injected into the bus (side t), D axis, pu network base"},
+  "iq_t": {"fr": "courant injecte au bus (cote t), axe Q, pu base reseau", "en": "current injected into the bus (side t), Q axis, pu network base"},
+  "p": {"fr": "puissance active consommee [pu]", "en": "active power consumed [pu]"},
+  "q": {"fr": "puissance reactive consommee [pu]", "en": "reactive power consumed [pu]"}
+ }
+}

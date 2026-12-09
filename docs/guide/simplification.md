@@ -1,6 +1,6 @@
 # Hypothèses de simplification du calcul des modes
 
-Les modèles de g2egrid sont complets : courants des lignes, flux statoriques,
+Les modèles de G2Egrid sont complets : courants des lignes, flux statoriques,
 filtres et boucles des convertisseurs... Une étude de stabilité se fait
 pourtant souvent sur un modèle **réduit**, où les dynamiques rapides sont
 tenues pour instantanées. La question est alors : *qu'a-t-on perdu ?*

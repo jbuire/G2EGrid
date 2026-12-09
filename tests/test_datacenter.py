@@ -22,6 +22,7 @@ from g2egrid import Network
 from g2egrid.datacenter import (
     NOMS,
     courbe_charge_ia,
+    reactif_commutation,
     reseau_datacenter,
     scenario_perte_reseau,
 )
@@ -34,7 +35,6 @@ from g2egrid.elements import (
     OnduleurVF,
     RedresseurDiode,
 )
-from g2egrid.elements.datacenter import reactif_commutation
 from g2egrid.fatigue import evaluer_fatigue
 from g2egrid.temporel import (
     Courbe,
@@ -256,8 +256,9 @@ def test_batterie_decharge_et_etat_de_charge():
     charge baisse de ``P_bat/Eb`` par seconde (pertes internes nulles). Elle ne
     peut pas DEMARRER en decharge : l'etat de charge n'a pas d'equilibre quand la
     batterie debite, le point de depart est la veille."""
-    from g2egrid.elements import BusDC, SourceDC
     from g2egrid.loadflow import DC_SLACK
+
+    from g2egrid.elements import BusDC, SourceDC
 
     net = Network(f0=50.0, Sb=1e6)
     net.add(BusDC(10, 640e3, C=1.0, V=1.0))

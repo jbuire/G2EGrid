@@ -1,0 +1,46 @@
+{
+ "genre": "equipement",
+ "nom": "LineDC",
+ "titre": "Cable continu R-L (deux ports continus)",
+ "description": "Cable continu R-L : le courant est un etat, comme cote alternatif, sans terme de couplage. La capacite du cable n'est pas ici : elle se repartit par moities dans la capacite des deux noeuds.",
+ "classe": {
+  "constructeur": {"bus": ["bus_from", "bus_to"], "arguments": ["R", "X", "wb"]},
+  "attributs_classe": {"passif": true, "model_name": "LineDC"}
+ },
+ "reglages": [
+  {"erreur": "{nom}: R = {R} ; un cable continu sans resistance laisse son courant indetermine a l'equilibre", "si": "float(R) <= 0.0"}
+ ],
+ "parametres_modele": ["R", "X", "wb"],
+ "ports": [
+  {"nom": "f", "type": "DC"},
+  {"nom": "t", "type": "DC"}
+ ],
+ "consignes": [],
+ "etats": [
+  {"nom": "i", "derivee": "(wb/X)*(v_f - v_t - R*i)"}
+ ],
+ "algebriques": [],
+ "sorties": [
+  {"nom": "i_f", "expr": "-i"},
+  {"nom": "i_t", "expr": "i"},
+  {"nom": "p_f", "expr": "-v_f*i"}
+ ],
+ "initialisation": [
+  {"nom": "vf", "expr": "float(real(V_f))"},
+  {"nom": "vt", "expr": "float(real(V_t))"},
+  {"nom": "i", "expr": "(vf - vt)/R"}
+ ],
+ "load_flow": {
+  "type": "branche",
+  "R": "R"
+ },
+ "descriptions": {
+  "R": {"fr": "resistance du cable, pu base du noeud continu", "en": "cable resistance, pu DC node base"},
+  "X": {"fr": "reactance wb.L du cable [pu]", "en": "wb.L reactance of the cable [pu]"},
+  "wb": {"fr": "pulsation de base du reseau, 2.pi.f0 [rad/s]", "en": "base angular frequency of the network, 2.pi.f0 [rad/s]"},
+  "i": {"fr": "courant du cable, du noeud f vers le noeud t [pu]", "en": "cable current, from node f to node t [pu]"},
+  "i_f": {"fr": "courant injecte au noeud continu de depart (cote f) [pu]", "en": "current injected into the sending-end DC node (side f) [pu]"},
+  "i_t": {"fr": "courant injecte au noeud continu (cote t) [pu]", "en": "current injected into the DC node (side t) [pu]"},
+  "p_f": {"fr": "puissance active qui part du bus f [pu]", "en": "active power leaving bus f [pu]"}
+ }
+}

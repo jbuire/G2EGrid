@@ -4,7 +4,8 @@
 
 *[English version](README.md)*
 
-**G2Egrid** est un outil Python d'analyse de stabiltié de réseaux électriques. Chaque équipement
+**G2Egrid** est un outil Python de **modélisation petit-signal dq** de réseaux
+électriques à forte part d'électronique de puissance. Chaque équipement
 déclare un modèle DAE symbolique ; le réseau assemble le tout en un modèle
 d'état global (A, B, C, D), dont on tire analyse modale, sensibilités,
 impédances, continuation et simulation temporelle.
@@ -17,9 +18,11 @@ succède à l'outil MATLAB G2ELIN.
 - **Modèles** : machines synchrones (avec AVR, PSS, régulateur de vitesse,
   lignes d'arbre multi-masses), convertisseurs grid-forming (statisme,
   oscillateur virtuel, appariement), convertisseurs grid-following, stations
-  MMC et VSC, réseaux continus, lignes, transformateurs, charges ; équipements
-  de l'utilisateur en **schémas-blocs** ou en **équations modifiables**
-  `dx/dt = f(x, u)`.
+  MMC et VSC, réseaux continus, lignes, transformateurs, charges. **Chaque
+  équipement est un fichier JSON** (équations, paramètres, réglages
+  automatiques, initialisation, butées, fiche d'équations) que le chargeur
+  change en classe : en ajouter un, c'est écrire un fichier. Les équations se
+  modifient sur place, `dx/dt = f(x, u)`.
 - **Point de fonctionnement** : load flow AC et AC/DC, limites des
   convertisseurs.
 - **Analyses** : modes, facteurs de participation et formes modales,
@@ -35,8 +38,9 @@ succède à l'outil MATLAB G2ELIN.
   IEEE 14, 33, 39 et 118, CIGRE MT, réseau continu CIGRE B4, Nordic 44, et
   leurs variantes.
 - **Un atelier web** qui tourne en local : construire un réseau sur un schéma
-  unifilaire ou dans des tables, lancer toutes les analyses, éditer les
-  schémas-blocs et les équations. Son interface est disponible **en français
+  unifilaire ou dans des tables, régler le point de fonctionnement de chaque
+  équipement dans sa fiche (double-clic ; une charge R-L par sa puissance, R
+  et L suivent), lancer toutes les analyses, modifier les équations. Son interface est disponible **en français
   et en anglais** (bouton FR / EN).
 
 ## Démarrage
@@ -77,8 +81,9 @@ print(ss.eig()[:5], ss.is_stable())
 
 | Chemin | Contenu |
 |---|---|
-| `g2egrid/` | le paquet : `noyau/` (DAE, compilation symbolique, load flow), `elements/` (bibliothèque d'équipements, schémas-blocs), `reseau/` (`Network`, tables, catalogue, zones), `temporel.py`, `analyse/`, `scenarios/`, `multi_niveau/`, `formats/`, `validation/` |
+| `g2egrid/` | le paquet : `noyau/` (DAE, compilation symbolique, load flow), `elements/` (chargeur des fichiers d'équipement, nœuds, fiches d'équations), `reseau/` (`Network`, tables, catalogue, zones), `temporel.py`, `analyse/`, `scenarios/`, `multi_niveau/`, `formats/`, `validation/` |
 | `g2egrid_api/` | l'atelier : serveur FastAPI (`app.py`), calculs sans HTTP (`analyse/`), interface web (`web/`) |
+| `equipements/` | les équipements : un fichier JSON par classe (`docs/guide/equipements_json.md`) |
 | `tests/` | la suite pytest ; `tests/e2e/` pilote l'atelier dans Chromium |
 | `reseaux/`, `reseaux_test/` | le catalogue de réseaux (`*.g2egrid.json`) et les notebooks de réseaux |
 | `docs/` | la documentation Sphinx (guide, théorie, équations des modèles, API) |

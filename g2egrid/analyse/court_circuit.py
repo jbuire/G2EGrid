@@ -65,7 +65,7 @@ convertisseurs, la PLL des GFL, les charges. C'est la force que « voit » un
 nouvel equipement, au sens de l'etude ``etudes/accueil_gfl_dc``.
 
 LE SCR. Pour chaque noeud qui porte des GFL (``T_GFL1s``, ``T_GFL2s`` et les
-elements a schema-bloc de ``T_Blocs``, des sources de courant), ``SCR =
+equipements decrits en JSON de ``T_Blocs``, des sources de courant), ``SCR =
 S_cc / Sn_GFL`` ; en dessous de 3 le reseau est dit faible, en dessous de 2
 tres faible (NERC, *Integrating inverter-based resources into low short circuit
 strength systems*, 2017). Des GFL VOISINS s'affaiblissent l'un l'autre : le
@@ -91,11 +91,11 @@ import numpy as np
 from g2egrid.reseau.tables import Tables, assembler
 
 __all__ = [
-    "SccNoeud",
-    "RapportScc",
-    "MODES_GFM",
     "MODES_GFL",
+    "MODES_GFM",
     "MODES_MACHINE",
+    "RapportScc",
+    "SccNoeud",
     "puissance_court_circuit",
 ]
 
@@ -222,9 +222,7 @@ def _sources(t: Tables, gfm: str, gfl: str, machine: str, facteurs: dict | None)
     en sortie, les facteurs ``K_G``/``K_S`` appliques a chaque machine
     (``facteurs["KG"]``, ``facteurs["KS"]``) ainsi que ``facteurs["kT"]`` des
     transformateurs, rempli par l'appelant."""
-    from g2egrid.elements.gfl import GFL_DEFAULT
-    from g2egrid.elements.gfm import GFM_DEFAULT
-    from g2egrid.elements.sync_machine import SM_DEFAULT
+    from g2egrid.elements import GFL_DEFAULT, GFM_DEFAULT, SM_DEFAULT
 
     Sb = t.Sb
     y: dict[int, complex] = {}
@@ -397,11 +395,11 @@ def puissance_court_circuit(
 
     stamps = {}  # transfo -> (a, b, 1/Z nu, n), pour les defauts aux bornes
     for el in net.elements:
-        if len(el.ports) == 2 and {"R", "X"} <= set(el.pdict):
+        if len(el.ports) == 2:  # une branche : sa serie_ybus est au Y-bus
             a, b = idx[el.buses[0]], idx[el.buses[1]]
-            z_nu = complex(el.pdict["R"], el.pdict["X"])
+            R, X, nn = el.serie_ybus()  # celle que le Y-bus inscrit
+            z_nu = complex(R, X)
             yb = 1.0 / (z_nu * k_trafo.get(el.name, 1.0))
-            nn = el.pdict.get("n", 1.0)
             estampe(Y, a, b, yb, nn)
             stamps[el.name] = (a, b, 1.0 / z_nu, nn)
     for b, v in y_src.items():

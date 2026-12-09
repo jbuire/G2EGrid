@@ -1,16 +1,16 @@
 """Les equations dynamiques modifiables (FR-052), sans HTTP.
 
 Liste globale du reseau, modele a equations d'un element, edition (modifier,
-ajouter, supprimer, revenir au natif), compilation a blanc, passerelles vers
-l'editeur de blocs. Les fonctions levent
-:class:`~g2egrid.elements.blocs.SchemaInvalide` (une ``ValueError``) avec un
+ajouter, supprimer, revenir au natif), compilation a blanc. Les fonctions
+levent
+:class:`~g2egrid.elements.modele.SchemaInvalide` (une ``ValueError``) avec un
 message en francais : le transport en fait une 422.
 """
 
 from __future__ import annotations
 
-from g2egrid.elements import blocs, blocs_equations
-from g2egrid.elements.blocs import SchemaInvalide
+from g2egrid.elements import modele, surcharge
+from g2egrid.elements.modele import SchemaInvalide
 from g2egrid.reseau import equations_reseau as er
 from g2egrid.reseau.tables import Tables, tables_vers_json
 
@@ -32,10 +32,40 @@ def equations_element(t: Tables, table=None, index=None, element=None) -> dict:
     """``{"modele": ...}`` : le modele a equations de l'element. Pour un
     element de ``T_Blocs``, en plus : ``natif`` (le nom de l'element natif
     qu'il remplace, ``None`` s'il n'en remplace aucun -- pas de retour au
-    natif) et ``schema_bloc`` (son modele est un dessin, converti ici)."""
+    natif). Pour
+    un element modifie SUR PLACE (port continu, reactance shunt...) :
+    ``en_place`` (vrai), ``modifie`` (ses equations sont deja surchargees : le
+    retour au natif les rend), ``entrees`` (les entrees du reseau qu'une
+    expression peut nommer, ``v_dc`` comprise) et ``natives`` (ses etats et
+    variables algebriques natifs, qui ne se retirent pas).
+
+    Un element dont les equations ne se modifient pas (noeud, branche) rend
+    ``{"modele": None, "lignes": [...], "pourquoi": raison}`` : ses
+    equations compilees, a lire seulement, et la raison."""
     el = _designation(table, index, element)
-    rep = {"modele": er.modele_element(t, el)}
+    try:
+        rep = {"modele": er.modele_element(t, el)}
+    except SchemaInvalide as err:
+        lu = er.equations_lisibles(t, el)
+        if lu is None:
+            raise
+        return {
+            "modele": None,
+            "lignes": lu["lignes"],
+            "pourquoi": lu["pourquoi"] or str(err),
+        }
     _nom, tab, i = er._localiser(t, el)
+    if surcharge.est_surcharge(rep["modele"]):
+        # modifie SUR PLACE : la ligne reste, les equations modifiees vont dans
+        # EQUATIONS_PAR_ELEMENT ; ``modifie`` dit s'il l'est deja
+        cls = surcharge.classe_du_modele(rep["modele"])
+        rep["en_place"] = True
+        rep["modifie"] = _nom in t.EQUATIONS_PAR_ELEMENT
+        rep["entrees"] = surcharge.entrees_surcharge(cls)
+        # ses etats et variables algebriques natifs : leur equation se change,
+        # ils ne se retirent pas
+        rep["natives"] = [*cls.states, *cls.algebs]
+        return rep
     if tab == "T_Blocs":
         ligne = t.T_Blocs[i]
         brut = t.MODELES_BLOCS[ligne[2]]
@@ -43,7 +73,6 @@ def equations_element(t: Tables, table=None, index=None, element=None) -> dict:
         rep["natif"] = (
             origine.get("element") if origine.get("id_bloc") == int(ligne[0]) else None
         )
-        rep["schema_bloc"] = not blocs_equations.est_modele_equations(brut)
     return rep
 
 
@@ -99,35 +128,18 @@ def equations_parametre(
     """``{tables, modele}`` : le parametre ``nom`` du MODELE de l'element vaut
     ``valeur``. Seulement pour un element deja decrit par un modele
     (``T_Blocs``) : les parametres d'un element natif se reglent par
-    ``PARAMS_PAR_BUS`` (ses proprietes), sans le convertir."""
+    ``PARAMS_PAR_BUS`` (ses proprietes), sans le convertir. Un element modifie
+    SUR PLACE garde ses parametres : la valeur va dans ``PARAMS_PAR_ELEMENT``
+    (comme depuis sa fiche)."""
     el = _designation(table, index, element)
     _nom, tab, _i = er._localiser(t, el)
-    if tab != "T_Blocs":
+    if tab != "T_Blocs" and not er.se_modifie_en_place(t, el):
         raise SchemaInvalide(
             f"{_nom} est un element natif : ses parametres se reglent dans ses "
             "proprietes (PARAMS_PAR_BUS), il reste alors natif ; un parametre "
             "de modele ne se modifie ici que pour un element deja converti"
         )
     return _rendre(er.modifier_parametre(t, el, nom, valeur), t, el)
-
-
-def blocs_remplacer(
-    t: Tables, table=None, index=None, element=None, detail: str = "blocs"
-) -> dict:
-    """``{tables, modele, schema}`` : l'element natif est remplace, dans de
-    nouvelles tables, par son schema-bloc (``modele`` : son nom dans
-    ``MODELES_BLOCS``). Le serveur fait TOUT le remplacement (puissance d'une
-    charge reportee au bus, ``Sn_VA``, origine gardee pour le retour au natif) :
-    l'interface n'a pas a en reecrire les regles."""
-    el = _designation(table, index, element)
-    n, cle = er.remplacer_par_modele(t, el, "blocs", detail)
-    return {
-        "tables": tables_vers_json(n),
-        "modele": cle,
-        "schema": n.MODELES_BLOCS[cle],
-        "table": "T_Blocs",
-        "index": len(n.T_Blocs) - 1,
-    }
 
 
 def equations_revenir(t: Tables, table=None, index=None, element=None) -> dict:
@@ -137,18 +149,10 @@ def equations_revenir(t: Tables, table=None, index=None, element=None) -> dict:
     return {"tables": tables_vers_json(n), "table": tab, "index": i}
 
 
-def equations_verifier(modele: dict) -> dict:
+def equations_verifier(modele_verifie: dict) -> dict:
     """Compilation a blanc : ``{ok, message?, equations}``."""
     try:
-        c = blocs.compiler(modele)
+        c = modele.compiler(modele_verifie)
     except SchemaInvalide as err:
         return {"ok": False, "message": str(err), "equations": []}
     return {"ok": True, "equations": c.latex()}
-
-
-def equations_depuis_schema(schema: dict) -> dict:
-    return {"modele": blocs_equations.equations_depuis_schema(schema)}
-
-
-def equations_vers_blocs(modele: dict) -> dict:
-    return {"schema": blocs_equations.schema_depuis_equations(modele, "blocs")}

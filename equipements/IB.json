@@ -1,0 +1,85 @@
+{
+ "genre": "equipement",
+ "nom": "IB",
+ "titre": "Bus infini (source derriere une impedance)",
+ "description": "Bus infini : f.e.m. constante E/delta derriere une impedance serie R-L, plus un etat d'angle qui integre l'ecart de frequence de consigne. Portage fidele de matlab/G2Elin_V2/core/IB.m (wb = 2.pi.f, la valeur physique, la ou IB.m pose wb = 1).",
+ "classe": {
+  "constructeur": {
+   "bus": [
+    "bus"
+   ],
+   "options": {
+    "R": 0.001,
+    "X": 0.01,
+    "wb": 314.1592653589793,
+    "Sn": null,
+    "Sb": null
+   }
+  },
+  "attributs": {
+   "Sn": "None if aucun(Sn) else float(Sn)",
+   "Sb": "None if aucun(Sb) else float(Sb)"
+  }
+ },
+ "reglages": [
+  {"nom": "kS", "expr": "1.0 if (aucun(Sn) or aucun(Sb)) else Sn/Sb"}
+ ],
+ "parametres_modele": ["R", "X", "kS", "wb"],
+ "ports": [
+  {"nom": "t", "type": "AC"}
+ ],
+ "consignes": ["E_ref", "delta_ref", "w_set"],
+ "calage": {"calees": ["E_ref", "delta_ref"], "recalees": {"w_set": 1.0}},
+ "etats": [
+  {"nom": "i_d", "derivee": "(wb/X)*(e_d - vd_t - R*i_d) + wb*w_ref*i_q"},
+  {"nom": "i_q", "derivee": "(wb/X)*(e_q - vq_t - R*i_q) - wb*w_ref*i_d"},
+  {"nom": "theta", "derivee": "wb*(w_set - w_ref)"}
+ ],
+ "algebriques": [],
+ "definitions": [
+  {"nom": "ang", "expr": "delta_ref + theta - theta_g"},
+  {"nom": "e_d", "expr": "E_ref*cos(ang)"},
+  {"nom": "e_q", "expr": "E_ref*sin(ang)"},
+  {"nom": "iD", "expr": "kS*i_d"},
+  {"nom": "iQ", "expr": "kS*i_q"}
+ ],
+ "sorties": [
+  {"nom": "id_t", "expr": "iD"},
+  {"nom": "iq_t", "expr": "iQ"},
+  {"nom": "P", "expr": "vd_t*iD + vq_t*iQ"},
+  {"nom": "Q", "expr": "vq_t*iD - vd_t*iQ"},
+  {"nom": "Vt", "expr": "sqrt(vd_t**2 + vq_t**2)"},
+  {"nom": "theta_out", "expr": "theta"},
+  {"nom": "omega", "expr": "w_set"}
+ ],
+ "initialisation": [
+  {"nom": "courant", "expr": "(conj(S_t/V_t) if abs(V_t) > 1e-12 else 0j)/kS"},
+  {"nom": "E", "expr": "V_t + complex(R, X)*courant"},
+  {"nom": "i_d", "expr": "real(courant)"},
+  {"nom": "i_q", "expr": "imag(courant)"},
+  {"nom": "theta", "expr": "0.0"},
+  {"nom": "E_ref", "expr": "abs(E)"},
+  {"nom": "delta_ref", "expr": "float(angle(E))"},
+  {"nom": "w_set", "expr": "w0"}
+ ],
+ "load_flow": "slack",
+ "descriptions": {
+  "R": {"fr": "resistance interne de la source, pu base equipement", "en": "internal resistance of the source, pu equipment base"},
+  "X": {"fr": "reactance interne de la source, pu base equipement", "en": "internal reactance of the source, pu equipment base"},
+  "kS": {"fr": "rapport des puissances Sn/Sb : base de l'equipement vers base du reseau", "en": "power ratio Sn/Sb: from equipment base to network base"},
+  "wb": {"fr": "pulsation de base du reseau, 2.pi.f0 [rad/s]", "en": "base angular frequency of the network, 2.pi.f0 [rad/s]"},
+  "E_ref": {"fr": "module de la f.e.m. [pu]", "en": "e.m.f. magnitude [pu]"},
+  "delta_ref": {"fr": "angle de la f.e.m. [rad]", "en": "e.m.f. angle [rad]"},
+  "w_set": {"fr": "pulsation imposee a la source [pu]", "en": "angular frequency imposed on the source [pu]"},
+  "i_d": {"fr": "courant de la source, axe d [pu]", "en": "source current, d axis [pu]"},
+  "i_q": {"fr": "courant de la source, axe q [pu]", "en": "source current, q axis [pu]"},
+  "theta": {"fr": "angle de la f.e.m. [rad]", "en": "angle of the e.m.f. [rad]"},
+  "e_d": {"fr": "tension fabriquee par l'onduleur (d)", "en": "tension fabriquee par l'onduleur (d)"},
+  "e_q": {"fr": "tension fabriquee par l'onduleur (q)", "en": "tension fabriquee par l'onduleur (q)"},
+  "id_t": {"fr": "courant injecte au bus (cote t), axe D, pu base reseau", "en": "current injected into the bus (side t), D axis, pu network base"},
+  "iq_t": {"fr": "courant injecte au bus (cote t), axe Q, pu base reseau", "en": "current injected into the bus (side t), Q axis, pu network base"},
+  "Vt": {"fr": "module de la tension aux bornes [pu]", "en": "terminal voltage magnitude [pu]"},
+  "theta_out": {"fr": "angle de l'element, donne au repere [rad]", "en": "angle of the element, given to the frame [rad]"},
+  "omega": {"fr": "pulsation de la source [pu]", "en": "angular frequency of the source [pu]"}
+ }
+}

@@ -1,0 +1,58 @@
+{
+ "genre": "equipement",
+ "nom": "ConvertisseurDCDC",
+ "titre": "Convertisseur DC/DC (batterie ou PV)",
+ "description": "Convertisseur DC/DC raccordant une batterie ou un champ PV a un bus continu, vu par sa boucle de courant du premier ordre : Tc.di/dt = i_ref - i, i_ref = (P0 + dp)/v_t + Kv.(v_ref - v_t). PV (Kv = 0) : puissance constante ; batterie (Kv > 0) : statisme de tension, il peut servir de reference a une ile continue.",
+ "classe": {
+  "constructeur": {"bus": ["bus"], "arguments": ["P"], "options": {"Kv": 0.0, "Tc": 0.005, "vref": 1.0}}
+ },
+ "reglages": [
+  {"erreur": "{nom}: Tc = {Tc} ; constante de temps non physique", "si": "float(Tc) <= 0.0"},
+  {"nom": "P0", "expr": "float(P)"},
+  {"nom": "Kv", "expr": "float(Kv)"},
+  {"nom": "vref", "expr": "float(vref)"},
+  {"nom": "Tc", "expr": "float(Tc)"}
+ ],
+ "parametres_modele": ["P0", "Kv", "vref", "Tc"],
+ "ports": [
+  {"nom": "t", "type": "DC"}
+ ],
+ "consignes": ["dp"],
+ "calage": {"calees": [], "recalees": {"dp": 0.0}},
+ "etats": [
+  {"nom": "i", "derivee": "(i_ref - i)/Tc"}
+ ],
+ "algebriques": [],
+ "definitions": [
+  {"nom": "i_ref", "expr": "(P0 + dp)/v_t + Kv*(vref - v_t)"}
+ ],
+ "sorties": [
+  {"nom": "i_t", "expr": "i"},
+  {"nom": "p", "expr": "v_t*i"}
+ ],
+ "initialisation": [
+  {"nom": "v", "expr": "float(real(V_t))"},
+  {"nom": "i", "expr": "P0/v + Kv*(vref - v)"},
+  {"nom": "dp", "expr": "0.0"}
+ ],
+ "injection_programmee_dc": "None if Kv > 0.0 else P0",
+ "caler_dc": [
+  {"recale": "P0", "expr": "p - Kv*(vref - v)*v"}
+ ],
+ "proprietes": {
+  "batterie": "Kv > 0.0",
+  "reference_tension_dc": "Kv > 0.0"
+ },
+ "load_flow": "P",
+ "descriptions": {
+  "i_ref": {"fr": "courant de consigne [pu]", "en": "current setpoint [pu]"},
+  "P0": {"fr": "puissance injectee programmee [pu]", "en": "scheduled injected power [pu]"},
+  "Kv": {"fr": "statisme de tension : courant par pu de tension (0 : PV)", "en": "voltage droop: current per pu of voltage (0: PV)"},
+  "vref": {"fr": "tension de reference du statisme [pu]", "en": "reference voltage of the droop [pu]"},
+  "Tc": {"fr": "constante de temps de la boucle de courant [s]", "en": "time constant of the current loop [s]"},
+  "dp": {"fr": "echelon de puissance active demande [pu]", "en": "requested active power step [pu]"},
+  "i": {"fr": "courant injecte au noeud continu [pu]", "en": "current injected into the DC node [pu]"},
+  "i_t": {"fr": "courant injecte au noeud continu (cote t) [pu]", "en": "current injected into the DC node (side t) [pu]"},
+  "p": {"fr": "puissance active (mesure) [pu]", "en": "active power (measurement) [pu]"}
+ }
+}

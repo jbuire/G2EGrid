@@ -462,7 +462,7 @@ def rapport_etude(
     return f"""<!doctype html>
 <html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{html.escape(titre or "Rapport g2egrid : " + nom)}</title>
+<title>{html.escape(titre or "Rapport G2Egrid : " + nom)}</title>
 <style>
 {style_atelier}
 body {{ max-width: 1100px; margin: 0 auto; padding: 24px; background: #fff; color: #1c2330;
@@ -478,7 +478,7 @@ figure svg {{ width: 100%; height: auto; border: 1px solid #eef1f5; }}
 </style></head><body>
 <h1>Rapport d'etude : {html.escape(nom)}</h1>
 <div class="cartouche">
-<p>Etabli le {quand} par g2egrid {html.escape(v["paquet"])}, code <code>{html.escape(commit)}</code>.</p>
+<p>Etabli le {quand} par G2Egrid {html.escape(v["paquet"])}, code <code>{html.escape(commit)}</code>.</p>
 <p>Empreinte du reseau (SHA-256 des tables) : <code>{emp}</code></p>
 <p>Ce fichier contient les tables du reseau : le bouton <em>Ouvrir</em> de
 l'atelier le relit comme un reseau.</p>

@@ -1,0 +1,17 @@
+{
+ "genre": "equipement",
+ "nom": "Transformer",
+ "titre": "Transformateur R-L a rapport de prise (deux ports alternatifs)",
+ "description": "Transformateur R-L avec rapport de prise n (pu/pu, cote f) : la branche dynamique de Branch.",
+ "classe": {
+  "herite": "Branch",
+  "catalogue": true
+ },
+ "load_flow": {
+  "type": "branche",
+  "R": "R",
+  "X": "X",
+  "n": "n"
+ },
+ "descriptions": {}
+}

@@ -5,6 +5,7 @@ Partie de :mod:`g2egrid_api.analyse` (ancien ``analyse.py``, decoupe le 2026-10-
 from __future__ import annotations
 
 import numpy as np
+
 from g2egrid.reseau.tables import CDC_DEFAUT, CONFIGS_DC, MODELES_STATION, TABLES
 from g2egrid.reseau.zones import (
     ECHELLE,
@@ -16,6 +17,7 @@ from g2egrid.reseau.zones import (
     Instance,
     TransfoPoste,
 )
+
 from ._commun import EQUIPEMENTS, GROUPES_DYNAMIQUES
 
 
@@ -27,11 +29,15 @@ def defauts() -> dict:
     parametre : les valeurs viennent des classes elles-memes, pas d'une
     copie dans l'interface qui deriverait.
     """
-    from g2egrid.elements.gfl import GFL2_DEFAULT, GFL_DEFAULT
-    from g2egrid.elements.mmc import MMC_DEFAULT
-    from g2egrid.elements.gfm import GFM_DC_DEFAULT, GFM_DEFAULT
+    from g2egrid.elements import (
+        GFL2_DEFAULT,
+        GFL_DEFAULT,
+        GFM_DC_DEFAULT,
+        GFM_DEFAULT,
+        MMC_DEFAULT,
+        SM_DEFAULT,
+    )
     from g2egrid.elements.limiteurs import REGLAGES_BUS_CONTINU
-    from g2egrid.elements.sync_machine import SM_DEFAULT
 
     def propre(d: dict) -> dict:
         # les drapeaux ``mode_*`` des limiteurs sont un etat de simulation,
@@ -71,14 +77,36 @@ def defauts() -> dict:
         # proposer depuis la source evite de laisser choisir un mode que le
         # modele rejettera.
         "modes_vsc": _modes_vsc(),
+        # Le comportement PAR DEFAUT de chaque classe au load flow, lu dans
+        # son fichier (cle load_flow) : une machine synchrone ou un bus infini
+        # tient le slack, un formeur un noeud PV, un suiveur un noeud PQ. C'est
+        # le type que prend le bus d'un equipement qu'on pose, et celui que
+        # sa fiche sait retablir ; il se change dans son point de
+        # fonctionnement.
+        "comportements": _comportements(),
         # Ce qu'il faut pour EDITER des zones, et non seulement les afficher.
         "zones": _defauts_zones(),
     }
 
 
+def _comportements() -> dict[str, str]:
+    """``{classe: comportement}`` : la cle ``load_flow`` du fichier de chaque
+    classe d'equipement (son ``type`` si c'est un objet) -- ``slack``,
+    ``PV``, ``PQ``, ``charge``, ``Vdc``, ``P``, ``branche`` ou
+    ``convertisseur``."""
+    from g2egrid.elements import chargeur
+
+    out: dict[str, str] = {}
+    for nom in chargeur.classes():
+        lf = chargeur.json_classe(nom).get("load_flow")
+        t = lf.get("type") if isinstance(lf, dict) else lf
+        if isinstance(t, str):
+            out[nom] = t
+    return out
+
+
 def _modes_vsc() -> dict[str, list[str]]:
-    from g2egrid.elements.gfl import GFL2DC
-    from g2egrid.elements.gfm import GFM3DC, GFM4DC
+    from g2egrid.elements import GFL2DC, GFM3DC, GFM4DC
 
     return {
         "GFM3": list(getattr(GFM3DC, "modes_dc", ())),

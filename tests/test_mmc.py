@@ -1,4 +1,4 @@
-"""Le modele moyen du MMC (:mod:`g2egrid.elements.mmc`) : equilibre exact,
+"""Le modele moyen du MMC (``equipements/MMC.json``) : equilibre exact,
 pertes, stabilite sur le CIGRE B4, blocage, et ce que la regulation
 d'energie fait aux statismes raides."""
 
@@ -6,14 +6,14 @@ import warnings
 
 import numpy as np
 import pytest
-from scipy.optimize import root
-
 from g2egrid.catalogue import charger, construire
 from g2egrid.domaines import domaine_etat
 from g2egrid.element import InitContext
-from g2egrid.elements import MMC, MMCEnergie
 from g2egrid.robustesse import _spectre
 from g2egrid.tables import assembler
+from scipy.optimize import root
+
+from g2egrid.elements import MMC, MMCEnergie
 from g2egrid.temporel import Manoeuvre, ModeleNonLineaire, protections_dc
 
 

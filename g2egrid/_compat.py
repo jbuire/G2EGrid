@@ -29,7 +29,7 @@ ANCIENS: dict[str, str] = {
     "g2egrid.loadflow": "g2egrid.noyau.loadflow",
     "g2egrid.limites": "g2egrid.noyau.limites",
     "g2egrid.integrateur": "g2egrid.noyau.integrateur",
-    "g2egrid.blocs": "g2egrid.elements.blocs",
+    "g2egrid.modele": "g2egrid.elements.modele",
     "g2egrid.equations": "g2egrid.elements.equations",
     "g2egrid.fiches": "g2egrid.elements.fiches",
     "g2egrid.network": "g2egrid.reseau.network",
@@ -65,6 +65,19 @@ ANCIENS: dict[str, str] = {
     "g2egrid.export": "g2egrid.formats.export",
     "g2egrid.notebook": "g2egrid.formats.notebook",
     "g2egrid.andes_croise": "g2egrid.validation.andes_croise",
+    # les modules Python des equipements, avant leur remplacement par les
+    # fichiers JSON de g2egrid/equipements/ (2026-11-23) : leurs noms
+    # (classes, valeurs par defaut) sont ceux du paquet g2egrid.elements
+    "g2egrid.elements.gfl": "g2egrid.elements",
+    "g2egrid.elements.gfm": "g2egrid.elements",
+    "g2egrid.elements.sync_machine": "g2egrid.elements",
+    "g2egrid.elements.groupe_electrogene": "g2egrid.elements",
+    "g2egrid.elements.load": "g2egrid.elements",
+    "g2egrid.elements.source": "g2egrid.elements",
+    "g2egrid.elements.mmc": "g2egrid.elements",
+    "g2egrid.elements.branch": "g2egrid.elements",
+    "g2egrid.elements.datacenter": "g2egrid.elements",
+    "g2egrid.elements.turbo_alternateur": "g2egrid.elements.lignes_arbre",
 }
 
 

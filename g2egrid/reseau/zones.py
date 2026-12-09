@@ -53,16 +53,18 @@ from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
 from g2egrid.elements.bus import NOEUDS_DEFAUT, R_CAUSALITE
-from g2egrid.reseau.tables import TABLES, Tables
+from g2egrid.elements.surcharge import lire_equations_par_element
+from g2egrid.reseau.noms import noms_element
+from g2egrid.reseau.tables import TABLES, Tables, lire_params_par_element
 
 __all__ = [
-    "extraire_zone",
-    "importer_reseau",
     "Instance",
     "Reseau",
     "TransfoPoste",
     "Zone",
     "aplatir",
+    "extraire_zone",
+    "importer_reseau",
     "renumeroter",
     "reseau_depuis_json",
     "reseau_vers_json",
@@ -292,6 +294,11 @@ def renumeroter(
     out.PARAMS_PAR_BUS = {
         _decale(b, prefixe, fusion): dict(v) for b, v in t.PARAMS_PAR_BUS.items()
     }
+    # les parametres propres a un element suivent son NOM, qui change avec ses
+    # numeros : chaque ligne garde son rang, son nom se recalcule dessus ; ses
+    # equations surchargees de meme
+    out.PARAMS_PAR_ELEMENT = _renommer_params(t, out)
+    out.EQUATIONS_PAR_ELEMENT = _renommer_params(t, out, "EQUATIONS_PAR_ELEMENT")
     # un disjoncteur ouvert dans la zone l'est dans chaque instance : ses ID
     # prennent le prefixe comme ceux des elements qu'ils designent (un
     # delestage de Y_DER designe un BUS, qui peut fusionner avec le bus amont)
@@ -300,6 +307,28 @@ def renumeroter(
         for a, b in t.OUVERTS
     ]
     return out
+
+
+def _renommer_params(
+    avant: Tables, apres: Tables, champ: str = "PARAMS_PAR_ELEMENT"
+) -> dict[str, dict]:
+    """``PARAMS_PAR_ELEMENT`` (ou ``champ`` : ``EQUATIONS_PAR_ELEMENT``) de
+    ``avant``, ses cles renommees comme les elements de ``apres`` (memes
+    tables, memes rangs, numeros decales). Une surcharge dont l'element n'a pas
+    de ligne est perdue : elle etait sans objet."""
+    valeurs = getattr(avant, champ)
+    if not valeurs:
+        return {}
+    nouveau: dict[str, str] = {}
+    for nom_table in TABLES:
+        for i in range(len(getattr(avant, nom_table))):
+            for a, b in zip(
+                noms_element(avant, nom_table, i),
+                noms_element(apres, nom_table, i),
+                strict=False,
+            ):
+                nouveau.setdefault(a, b)
+    return {nouveau[k]: deepcopy(v) for k, v in valeurs.items() if k in nouveau}
 
 
 def _replier_reglages(t: Tables) -> Tables:
@@ -521,6 +550,11 @@ def aplatir(r: Reseau) -> Tables:
     for zt in morceaux:
         t.PARAMS_PAR_BUS.update(zt.PARAMS_PAR_BUS)
         t.MODELES_BLOCS = {**t.MODELES_BLOCS, **zt.MODELES_BLOCS}
+        t.PARAMS_PAR_ELEMENT = {**t.PARAMS_PAR_ELEMENT, **zt.PARAMS_PAR_ELEMENT}
+        t.EQUATIONS_PAR_ELEMENT = {
+            **t.EQUATIONS_PAR_ELEMENT,
+            **zt.EQUATIONS_PAR_ELEMENT,
+        }
         t.OUVERTS = [*t.OUVERTS, *zt.OUVERTS]
     return t
 
@@ -549,6 +583,8 @@ def _reglages_vers_json(t: Tables) -> dict:
     d["OUVERTS"] = [[str(a), int(b)] for a, b in t.OUVERTS]
     d["SIMPLIFICATIONS"] = {k: dict(v) for k, v in t.SIMPLIFICATIONS.items()}
     d["MODELES_BLOCS"] = deepcopy(t.MODELES_BLOCS)
+    d["PARAMS_PAR_ELEMENT"] = {k: dict(v) for k, v in t.PARAMS_PAR_ELEMENT.items()}
+    d["EQUATIONS_PAR_ELEMENT"] = deepcopy(t.EQUATIONS_PAR_ELEMENT)
     # le traitement des noeuds sans capacite, quand ce n'est pas le defaut
     # (les reseaux de parite MATLAB gardent la resistance de Node.m)
     if t.NOEUDS != NOEUDS_DEFAUT:
@@ -574,6 +610,10 @@ def _tables_depuis_json(d: dict, reglages: dict, f0: float, Sb: float, nom: str)
             str(k): dict(v) for k, v in (reglages.get("SIMPLIFICATIONS") or {}).items()
         },
         MODELES_BLOCS=deepcopy(dict(reglages.get("MODELES_BLOCS") or {})),
+        PARAMS_PAR_ELEMENT=lire_params_par_element(reglages.get("PARAMS_PAR_ELEMENT")),
+        EQUATIONS_PAR_ELEMENT=lire_equations_par_element(
+            reglages.get("EQUATIONS_PAR_ELEMENT")
+        ),
         NOEUDS=str(reglages.get("NOEUDS") or NOEUDS_DEFAUT),
         R_NOEUDS=float(reglages.get("R_NOEUDS") or R_CAUSALITE),
     )

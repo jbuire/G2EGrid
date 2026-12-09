@@ -33,19 +33,16 @@ from fastapi.responses import (
 )
 from fastapi.staticfiles import StaticFiles
 
+import g2egrid
 from g2egrid.noyau.progres import Interrompu
 
 from . import analyse, taches
 from .schemas import (
     CorpsApresEvenement,
     CorpsBalayage,
-    CorpsBlocs,
-    CorpsBlocsDegrouper,
-    CorpsBlocsDepuisElement,
-    CorpsBlocsRegrouper,
-    CorpsBlocsRemplacer,
     CorpsBoucleMineure,
     CorpsCascade,
+    CorpsCatalogueCreer,
     CorpsContinuation,
     CorpsCourtCircuit,
     CorpsEquationsAjouter,
@@ -81,7 +78,7 @@ WEB = pathlib.Path(__file__).parent / "web"
 app = FastAPI(
     title="G2Egrid",
     description="Modelisation petit-signal dq : construction, load flow, analyse modale, temporel",
-    version="0.1.0",
+    version=g2egrid.__version__,
 )
 
 # ------------------------------------------------------------------ securite
@@ -143,7 +140,7 @@ async def garde_locale(request: Request, suite):
     if presente and _meme_jeton(presente, jeton):
         return await suite(request)
     return HTMLResponse(
-        "<!doctype html><meta charset=utf-8><title>g2egrid</title>"
+        "<!doctype html><meta charset=utf-8><title>G2Egrid</title>"
         "<p>Cet atelier est protege par un jeton. Ouvrez l'adresse affichee "
         "dans la console au lancement (<code>python -m g2egrid_api</code>), "
         "elle se termine par <code>?jeton=...</code>.</p>"
@@ -379,18 +376,6 @@ def equations_parametre(corps: CorpsEquationsParametre):
     )
 
 
-@app.post("/api/blocs/remplacer")
-def blocs_remplacer(corps: CorpsBlocsRemplacer):
-    return _calcul(
-        analyse.blocs_remplacer,
-        _tables(corps),
-        corps.table,
-        corps.index,
-        corps.element,
-        corps.detail,
-    )
-
-
 @app.post("/api/equations/revenir")
 def equations_revenir(corps: CorpsEquationsElement):
     return _calcul(
@@ -407,63 +392,9 @@ def equations_verifier(corps: CorpsEquationsModele):
     return _calcul(analyse.equations_verifier, corps.modele)
 
 
-@app.post("/api/equations/depuis_schema")
-def equations_depuis_schema(corps: CorpsBlocs):
-    return _calcul(analyse.equations_depuis_schema, corps.schema_bloc)
-
-
-@app.post("/api/equations/vers_blocs")
-def equations_vers_blocs(corps: CorpsEquationsModele):
-    return _calcul(analyse.equations_vers_blocs, corps.modele)
-
-
 @app.get("/api/equations/{nom}")
 def equations_modele(nom: str):
     return _calcul(analyse.equations_modele, nom)
-
-
-@app.get("/api/blocs/types")
-def blocs_types():
-    return analyse.blocs_types()
-
-
-@app.post("/api/blocs/compiler")
-def blocs_compiler(corps: CorpsBlocs):
-    return _calcul(analyse.blocs_compiler, corps.schema_bloc)
-
-
-@app.post("/api/blocs/depuis_element")
-def blocs_depuis_element(corps: CorpsBlocsDepuisElement):
-    t = None
-    if corps.table is not None:
-        t = _tables(CorpsReseau(tables=corps.tables or {}))
-    return _calcul(
-        analyse.blocs_depuis_element,
-        corps.classe,
-        corps.parametres,
-        corps.detail,
-        t,
-        corps.table,
-        corps.index,
-        corps.f0,
-    )
-
-
-@app.post("/api/blocs/regrouper")
-def blocs_regrouper(corps: CorpsBlocsRegrouper):
-    return _calcul(
-        analyse.blocs_regrouper, corps.schema_bloc, corps.ids, corps.nom, corps.chemin
-    )
-
-
-@app.post("/api/blocs/degrouper")
-def blocs_degrouper(corps: CorpsBlocsDegrouper):
-    return _calcul(analyse.blocs_degrouper, corps.schema_bloc, corps.id, corps.chemin)
-
-
-@app.post("/api/blocs/aplatir")
-def blocs_aplatir(corps: CorpsBlocs):
-    return _calcul(analyse.blocs_aplatir, corps.schema_bloc)
 
 
 def _modele_absent(fn, *a):
@@ -478,23 +409,38 @@ def _modele_absent(fn, *a):
     return _calcul(appel)
 
 
-@app.get("/api/blocs/bibliotheque")
-def blocs_bibliotheque():
+@app.get("/api/catalogue/bibliotheque")
+def catalogue_bibliotheque():
+    """Les fichiers de la bibliotheque d'equipements (livres et enregistres)."""
     return _calcul(analyse.bibliotheque_liste)
 
 
-@app.get("/api/blocs/bibliotheque/{nom}")
-def blocs_bibliotheque_lire(nom: str):
+@app.get("/api/catalogue/equipements")
+def catalogue_equipements():
+    """Les equipements du catalogue (bibliotheque de modeles) et les modeles
+    natifs d'ou en creer un."""
+    return _calcul(analyse.catalogue_equipements)
+
+
+@app.post("/api/catalogue/equipements")
+def catalogue_creer(corps: CorpsCatalogueCreer):
+    """Cree un equipement du catalogue depuis un modele natif."""
+    return _calcul(analyse.catalogue_creer, corps.nom, corps.classe, corps.f0)
+
+
+@app.get("/api/catalogue/bibliotheque/{nom}")
+def catalogue_bibliotheque_lire(nom: str):
     return _modele_absent(analyse.bibliotheque_lire, nom)
 
 
-@app.post("/api/blocs/bibliotheque")
-def blocs_bibliotheque_enregistrer(corps: CorpsBlocs):
-    return _calcul(analyse.bibliotheque_enregistrer, corps.schema_bloc)
+@app.post("/api/catalogue/bibliotheque")
+def catalogue_bibliotheque_enregistrer(corps: CorpsEquationsModele):
+    """Range un modele d'equipement dans la bibliotheque de l'atelier."""
+    return _calcul(analyse.bibliotheque_enregistrer, corps.modele)
 
 
-@app.delete("/api/blocs/bibliotheque/{nom}")
-def blocs_bibliotheque_supprimer(nom: str):
+@app.delete("/api/catalogue/bibliotheque/{nom}")
+def catalogue_bibliotheque_supprimer(nom: str):
     return _modele_absent(analyse.bibliotheque_supprimer, nom)
 
 
@@ -795,6 +741,12 @@ def code(corps: CorpsFichier):
     return _calcul(analyse.code_python, corps.reseau, corps.nom)
 
 
+@app.post("/api/code/matlab")
+def code_matlab(corps: CorpsFichier):
+    """Le script G2Elin V2 (MATLAB) du reseau, et ce qu'il n'emporte pas."""
+    return _calcul(analyse.code_matlab, corps.reseau)
+
+
 @app.post("/api/signaux")
 def signaux(corps: CorpsReseau):
     return _calcul(analyse.signaux, _tables(corps))
@@ -818,6 +770,7 @@ def temporel(corps: CorpsTemporel):
         corps.pas,
         corps.limiteurs,
         corps.protections_dc,
+        corps.consignes,
     )
 
 
@@ -1039,7 +992,7 @@ def doc_construire():
 
 
 _PAGE_DOC_ABSENTE = (
-    "<!doctype html><meta charset=utf-8><title>g2egrid : documentation</title>"
+    "<!doctype html><meta charset=utf-8><title>G2Egrid : documentation</title>"
     "<p>La documentation n'est pas encore construite. Dans l'atelier, onglet "
     "Documentation, lancez la construction (Sphinx doit etre installe : "
     "<code>uv sync --group docs</code>), puis rechargez cette page.</p>"

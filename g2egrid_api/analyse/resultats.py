@@ -8,11 +8,10 @@ import numpy as np
 
 from g2egrid.analyse import modal
 from g2egrid.analyse.sensibilites import sensibilites as sensibilites_parametriques
-from g2egrid.multi_niveau.separation import reponse_indicielle as reponse_lineaire
 from g2egrid.reseau import disjoncteurs as disj
 from g2egrid.reseau.flux import flux_branches
 from g2egrid.reseau.network import Network
-from g2egrid.reseau.tables import TABLES, Tables, assembler
+from g2egrid.reseau.tables import Tables
 from g2egrid.temporel import (
     GENRES_MANOEUVRE,
     Evenement,
@@ -388,14 +387,173 @@ def _sensibilites_parametres(a: Assemble, lam: complex, n: int) -> dict:
 
 
 def signaux(t: Tables) -> dict:
+    """Ce que l'onglet Temporel peut perturber et tracer : les entrees (les
+    consignes), les mesures physiques, leurs unites (pu et SI) et la valeur
+    des consignes au point de fonctionnement."""
     a = construire(t)
     ss = a.etat_stationnaire()
+    mesures = noms_mesures(t)
+    try:
+        m = a.non_lineaire()
+        u0 = dict(zip(m.entrees, (float(v) for v in m.uext0())))
+    except Exception:  # noqa: BLE001 -- sans modele non lineaire, pas de valeur
+        u0 = {}
     return {
         "entrees": list(ss.inputs),
         "etats": list(ss.states),
         "sorties": list(ss.outputs),
-        "mesures": noms_mesures(t),
+        "mesures": mesures,
         "manoeuvres": manoeuvrables(a.net),
+        "consignes0": {k: v for k, v in u0.items() if np.isfinite(v)},
+        "unites": unites_signaux(t, a.net, [*ss.inputs, *mesures]),
+    }
+
+
+def _base_bus(t: Tables) -> tuple[dict[int, float], dict[int, float]]:
+    """Tension de base (V) de chaque bus alternatif et de chaque noeud continu."""
+    ac = {int(r[0]): float(r[2]) for r in t.Y_DER}
+    dc = {int(r[0]): float(r[2]) for r in t.T_BusDC}
+    return ac, dc
+
+
+def unites_signaux(t: Tables, net: Network, noms: list[str]) -> dict[str, dict]:
+    """L'unite de chaque signal de l'onglet Temporel, en pu et en SI :
+    ``{nom: {"pu": [unite, facteur], "si": [unite, facteur]}}`` -- la valeur
+    affichee est la valeur calculee multipliee par le facteur. Une tension se
+    rapporte a la base de SON bus, une puissance a la base du reseau (mesure)
+    ou de l'equipement (consigne), une frequence a f0."""
+    import re
+
+    ac, dc = _base_bus(t)
+    f0, Sb = float(t.f0), float(t.Sb)
+    par_nom = {e.name: e for e in net.all_elements}
+    out: dict[str, dict] = {}
+    pu = lambda u="pu": [u, 1.0]
+    for nom in noms:
+        m = re.match(r"^(V|Vdc|angle|f|fm)_bus(\d+)$", nom)
+        if m:
+            g, b = m.group(1), int(m.group(2))
+            if g == "V":
+                out[nom] = {"pu": pu(), "si": ["kV", ac.get(b, 0.0) / 1e3 or 1.0]}
+            elif g == "Vdc":
+                out[nom] = {"pu": pu(), "si": ["kV", dc.get(b, 0.0) / 1e3 or 1.0]}
+            elif g == "angle":
+                out[nom] = {"pu": ["deg", 1.0], "si": ["deg", 1.0]}
+            else:
+                out[nom] = {"pu": ["pu", 1.0 / f0], "si": ["Hz", 1.0]}
+            continue
+        if nom.startswith(("P_", "Q_")):
+            out[nom] = {"pu": pu(), "si": ["MW" if nom[0] == "P" else "Mvar", Sb / 1e6]}
+            continue
+        if "." in nom:
+            el_nom, entree = nom.split(".", 1)
+            el = par_nom.get(el_nom)
+            Sn = float(getattr(el, "Sn", 0.0) or 0.0) or Sb
+            bus = (getattr(el, "buses", None) or [None])[0]
+            Un = ac.get(int(bus), 0.0) if bus is not None else 0.0
+            if entree in ("p_ref", "P_ref", "dp", "p_set"):
+                base = Sb if entree == "dp" else Sn
+                out[nom] = {"pu": pu(), "si": ["MW", base / 1e6]}
+            elif entree in ("q_ref", "Q_ref", "dq", "q_set"):
+                base = Sb if entree == "dq" else Sn
+                out[nom] = {"pu": pu(), "si": ["Mvar", base / 1e6]}
+            elif entree in ("v_ref", "ve_ref", "E_ref", "V_ref") and Un:
+                out[nom] = {"pu": pu(), "si": ["kV", Un / 1e3]}
+            elif entree in ("w_set", "w_ref"):
+                out[nom] = {"pu": pu(), "si": ["Hz", f0]}
+            elif entree in ("delta_ref", "theta_g"):
+                out[nom] = {"pu": ["rad", 1.0], "si": ["deg", 180.0 / np.pi]}
+            else:
+                out[nom] = {"pu": pu(), "si": pu()}
+            continue
+        if nom in ("w_ref",):
+            out[nom] = {"pu": pu(), "si": ["Hz", f0]}
+        elif nom in ("theta_g",):
+            out[nom] = {"pu": ["rad", 1.0], "si": ["deg", 180.0 / np.pi]}
+        else:
+            out[nom] = {"pu": pu(), "si": pu()}
+    return out
+
+
+def _reponse_decalee(
+    A: np.ndarray, B: np.ndarray, temps: np.ndarray, t0: float, u: np.ndarray
+) -> np.ndarray:
+    """``x(t)`` de ``dx = A.x + B.u`` pour un echelon ``u`` pose a ``t0``,
+    ``x = 0`` avant -- exactement (bloqueur d'ordre zero), quel que soit
+    ``t0`` par rapport a la grille ``temps`` (a pas constant).
+
+    :func:`g2egrid.multi_niveau.separation.reponse_indicielle` veut une
+    grille a pas constant partant de 0 : lui donner ``max(temps - t0, 0)``,
+    dont les premiers pas sont nuls, rendait une reponse identiquement nulle
+    des que l'echelon ne tombait pas a ``t = 0``."""
+    from scipy.linalg import expm
+
+    n, m = B.shape
+    x = np.zeros((len(temps), n))
+    apres = np.flatnonzero(temps >= t0)
+    if not len(apres):
+        return x
+    M = np.zeros((n + m, n + m))
+    M[:n, :n], M[:n, n:] = A, B
+
+    def pas(h: float):
+        E = expm(M * h)
+        return E[:n, :n], E[:n, n:] @ u
+
+    _Ad0, Bd0 = pas(float(temps[apres[0]] - t0))
+    x[apres[0]] = Bd0  # depuis x = 0 a t0
+    if len(apres) > 1:
+        Ad, Bd = pas(float(temps[apres[1]] - temps[apres[0]]))
+        for k in range(1, len(apres)):
+            x[apres[k]] = Ad @ x[apres[k - 1]] + Bd
+    return x
+
+
+def _mesures_lineaires(
+    a: Assemble,
+    ss,
+    temps: np.ndarray,
+    evs: list,
+    xl: np.ndarray,
+    quoi: list[str],
+    eps: float = 1e-2,
+) -> dict[str, list[float]]:
+    """Les mesures du modele LINEARISE le long de sa reponse ``xl`` (ecarts
+    des etats, dans l'ordre de ``ss.states``) : ``m0 + dM.(dx, du)``, la
+    derivee de chaque mesure dans la direction de la reponse, par difference
+    centree (pas relatif ``eps``) -- les variables algebriques re-resolues de
+    part et d'autre, la consigne du scenario comprise. Une mesure lineaire
+    est donc exactement celle du modele linearise, aux ``eps**2`` pres."""
+    from dataclasses import replace as remplacer
+
+    m = a.non_lineaire()
+    if m.ideaux:
+        raise ValueError(
+            "le reseau a des noeuds ideaux, dont les tensions ne se re-resolvent "
+            "pas a etat fige"
+        )
+    if list(ss.states) != list(m.etats):
+        raise ValueError("le modele d'etat n'a pas les etats du modele non lineaire")
+    x0 = m.c.x0()
+    m0 = _mesures_equilibre(m)
+    inconnues = [q for q in quoi if q not in m0]
+    if inconnues:
+        raise KeyError(f"mesure(s) inconnue(s) : {', '.join(inconnues)}")
+
+    def mesurer(signe: float) -> dict[str, np.ndarray]:
+        evs_s = [
+            remplacer(e, amplitude=signe * eps * e.amplitude)
+            for e in evs
+            if isinstance(e, Evenement)
+        ]
+        uext = m.scenario(*evs_s)
+        tr = Trajectoire(t=temps, x=x0[None, :] + signe * eps * xl, etats=list(m.etats))
+        return mesures_physiques(m, tr, uext_fn=uext, quoi=list(quoi))
+
+    plus, moins = mesurer(+1.0), mesurer(-1.0)
+    return {
+        q: _sans_nan(float(np.ravel(m0[q])[0]) + (plus[q] - moins[q]) / (2.0 * eps))
+        for q in quoi
     }
 
 
@@ -473,7 +631,7 @@ def machine_standard(
     (defauts completes) et l'on rend la fiche (Xd, X'd, T'd0...) ;
     ``sens="depuis_standard"`` : l'inverse, pour PARAMS_PAR_BUS.
     """
-    from g2egrid.elements.sync_machine import SM_DEFAULT
+    from g2egrid.elements import SM_DEFAULT
     from g2egrid.reseau import reglage
 
     if sens == "vers_standard":
@@ -522,143 +680,12 @@ def court_circuit(
     ).vers_json()
 
 
-def blocs_types() -> dict:
-    """Les types de blocs de l'editeur, leurs champs et les signaux du reseau."""
-    from g2egrid.elements import blocs
-
-    return {
-        "types": {
-            k: {
-                "entrees": v["entrees"],
-                "champs": list(v["champs"]),
-                "etat": v["etat"],
-                "titre": v["titre"],
-                "categorie": v["categorie"],
-                "sorties": list(v.get("sorties", ("y",))),
-                "noms_entrees": list(v.get("noms_entrees", ())),
-            }
-            for k, v in blocs.TYPES.items()
-        },
-        "categories": [{"id": k, "titre": t} for k, t in blocs.CATEGORIES],
-        "entrees": list(blocs.SIGNAUX_ENTREE),
-        "sorties": list(blocs.SIGNAUX_SORTIE),
-        "reserves": dict(blocs.PARAMS_RESERVES),
-        "exemples": blocs.exemples(),
-    }
-
-
-def blocs_compiler(schema: dict) -> dict:
-    """Compile un schema-bloc : ses variables et ses equations en LaTeX.
-
-    Un schema invalide leve :class:`g2egrid.elements.blocs.SchemaInvalide` (une
-    ``ValueError``, donc une 422 avec la raison)."""
-    import sympy as sp
-
-    from g2egrid.elements import blocs
-
-    c = blocs.compiler(schema)
-    libres = set().union(*(e.free_symbols for e in c.f + c.g + c.h))
-    return {
-        "nom": c.nom,
-        "parametres": c.parametres,
-        "etats": c.etats,
-        "algebriques": c.algebriques,
-        "consignes": c.consignes,
-        "equations": c.latex(),
-        "sorties": [
-            rf"i_d = {sp.latex(c.h[0])}",
-            rf"i_q = {sp.latex(c.h[1])}",
-        ],
-        "sorties_texte": [f"id = {sp.sstr(c.h[0])}", f"iq = {sp.sstr(c.h[1])}"],
-        "entrees_reseau": sorted(
-            str(x) for x in libres if str(x) in ("vd_t", "vq_t", "w_ref", "theta_g")
-        ),
-        "reserves": c.reserves,
-    }
-
-
 def _nom_element(t: Tables, table: str, index: int) -> list[str]:
-    """Les noms que l'assembleur donne a l'element de ``table[index]`` (le
-    premier present dans le reseau est le bon)."""
-    r = list(getattr(t, table)[index])
-    if table.startswith(("T_GFM", "T_GFL")):
-        return [f"{table[2:5]}{int(r[1])}"]
-    if table in ("T_SMs", "T_IBs"):
-        return [f"{table[2:4]}{int(r[1])}"]
-    if table in ("T_Lines_SI", "T_Lines_pu"):
-        return [f"L{int(r[0])}_{int(r[1])}_{int(r[2])}"]
-    if table == "T_Transfos":
-        return [f"T{int(r[0])}_{int(r[1])}_{int(r[2])}"]
-    if table == "T_LinesDC":
-        return [f"CDC{int(r[0])}_{int(r[1])}_{int(r[2])}"]
-    if table == "T_Loads":
-        return [f"Load{r[4]}{int(r[0])}_{int(r[1])}"]
-    if table == "T_Shunts":
-        return [f"Xsh{int(r[0])}_{int(r[1])}"]
-    if table == "T_Blocs":
-        return [f"Blocs{int(r[0])}_{int(r[1])}"]
-    if table == "T_DCDC":
-        return [f"DCDC{int(r[0])}_{int(r[1])}"]
-    if table == "T_LoadsDC":
-        return [f"LoadDC{int(r[0])}_{int(r[1])}"]
-    if table == "Y_DER":
-        return [f"Load{int(r[0])}", f"bus{int(r[0])}"]
-    if table == "T_BusDC":
-        return [f"bus{int(r[0])}"]
-    if table == "T_VSCs":
-        return [f"GFL{int(r[1])}", f"GFM{int(r[1])}"]
-    return []
+    """Les noms que l'assembleur donne a l'element de ``table[index]`` :
+    :func:`g2egrid.reseau.noms.noms_element`."""
+    from g2egrid.reseau.noms import noms_element
 
-
-def fiche_element(t: Tables, table: str, index: int) -> dict:
-    """La fiche d'un element du reseau (:mod:`g2egrid.elements.fiches`) : ses equations
-    ordonnees par sous-systeme, la valeur de ses parametres et, si le load
-    flow converge, son point d'equilibre."""
-    from g2egrid.elements import fiches
-
-    if table not in TABLES:
-        raise ValueError(
-            f"table inconnue : {table!r} (tables connues : {', '.join(TABLES)})"
-        )
-    n = len(getattr(t, table))
-    if not 0 <= index < n:
-        raise ValueError(
-            f"{table} n'a pas de ligne d'indice {index} : "
-            + (f"l'indice va de 0 a {n - 1}" if n else "la table est vide")
-        )
-    net = assembler(t)
-    noms = _nom_element(t, table, index)
-    par_nom = {e.name: e for e in net.all_elements}
-    el = next((par_nom[n] for n in noms if n in par_nom), None)
-    if el is None:
-        raise ValueError(f"{table}[{index}] : aucun modele dynamique a decrire")
-    equilibre = {}
-    try:
-        net.run_loadflow()
-        net.solve_equilibrium()
-        equilibre = {n: float(v) for n, v in zip(el.states, el.x0)}
-    except Exception:  # noqa: BLE001 -- la fiche reste utile sans equilibre
-        equilibre = {}
-    f = fiches.fiche(type(el))
-    p = el.pdict
-    f["element"] = {
-        "nom": el.name,
-        "modele": type(el).model_name or type(el).__name__,
-        "bus": [int(b) for b in el.buses],
-        "Sn": getattr(el, "Sn", None),
-    }
-    f["parametres"] = [
-        {
-            "nom": k,
-            "mathml": fiches.mathml_symbole(k),
-            "valeur": float(v),
-            "description": fiches.DESCRIPTIONS.get(k, ""),
-        }
-        for k, v in p.items()
-        if isinstance(v, (int, float, np.floating))
-    ]
-    f["equilibre"] = equilibre
-    return f
+    return noms_element(t, table, index)
 
 
 def disjoncteurs(t: Tables) -> dict:
@@ -782,6 +809,7 @@ def temporel(
     pas: float | None = None,
     limiteurs: bool = True,
     protections_dc: bool = False,
+    consignes: list[str] | None = None,
 ) -> dict:
     """La reponse a un scenario, par l'une des deux voies ou les deux.
 
@@ -810,12 +838,23 @@ def temporel(
     ``(x, z, u, y)`` re-resolus le long de la trajectoire, ce que la reponse
     lineaire -- une exponentielle de matrice sur les etats -- ne fournit pas.
 
+    Sur la voie LINEAIRE, les mesures sont celles du modele linearise :
+    ``mesures_lineaires``, la derivee de chaque mesure le long de la reponse
+    lineaire des etats (difference centree, consigne comprise), ajoutee a sa
+    valeur d'equilibre (:func:`_mesures_lineaires`). Un reseau a noeuds
+    ideaux ne les a pas : ses variables algebriques ne se re-resolvent pas a
+    etat fige (``avertissements`` le dit).
+
+    ``consignes`` : les entrees dont on veut la valeur (equilibre + ecart du
+    scenario) a chaque instant, rendues dans ``consignes``.
+
     LA VOIE LINEAIRE NE SUIT QU'UN ECHELON. Sa reponse est calculee en forme
     close ; un scenario a plusieurs evenements, ou une rampe, sortirait de ce
     cadre. Quand le scenario n'est pas un echelon unique, la voie lineaire
     est donc silencieusement omise plutot que rendue fausse, et le champ
     ``voies`` du resultat dit ce qui a reellement ete calcule.
     """
+    consignes_voulues = list(consignes or [])  # ``consignes`` sert plus bas
     if not (np.isfinite(duree) and duree > 0):
         raise ValueError(f"duree = {duree} : la duree simulee doit etre > 0 (secondes)")
     if int(n) < 2:
@@ -848,12 +887,21 @@ def temporel(
     temps = np.linspace(0.0, duree, int(n))
 
     series: dict[str, dict[str, list[float]]] = {e: {} for e in etats}
+    avertissements: list[str] = []
+    lineaires: dict[str, list[float]] = {}
     if voie in ("lineaire", "les_deux"):
         u = np.zeros(len(ss.inputs))
         u[ss.iu(entree)] = amplitude
-        xl = reponse_lineaire(ss.A, ss.B, np.maximum(temps - t0, 0.0), u)
+        xl = _reponse_decalee(ss.A, ss.B, temps, t0, u)
         for e, i in zip(etats, idx):
             series[e]["lineaire"] = xl[:, i].tolist()
+        if mesures:
+            try:
+                lineaires = _mesures_lineaires(a, ss, temps, evs, xl, mesures)
+            except (ValueError, KeyError) as err:
+                avertissements.append(
+                    f"mesures du modele lineaire indisponibles : {err}"
+                )
     releves: dict[str, list[float]] = {}
     basculements: list[dict] = []
     declenchements: list[dict] = []
@@ -929,11 +977,24 @@ def temporel(
         )
         den = max(float(np.abs(np.array(series[e]["lineaire"])).max()) for e in etats)
         ecart = {"absolu": num, "relatif": num / den if den > 1e-15 else float("nan")}
+    valeurs_consignes: dict[str, list[float]] = {}
+    if consignes_voulues:
+        m_c = a.non_lineaire()
+        inconnues = [c for c in consignes_voulues if c not in m_c.entrees]
+        if inconnues:
+            raise ValueError(f"consigne(s) inconnue(s) : {', '.join(inconnues)}")
+        uext = m_c.scenario(*[e for e in evs if isinstance(e, Evenement)])
+        u_t = np.array([uext(float(ti)) for ti in temps])
+        for c in consignes_voulues:
+            valeurs_consignes[c] = _sans_nan(u_t[:, m_c.entrees.index(c)])
     return {
         "t": temps.tolist(),
         "series": series,
         "ecart": ecart,
         "entree": entree,
+        "mesures_lineaires": lineaires,
+        "consignes": valeurs_consignes,
+        "avertissements": avertissements,
         "voies": (["lineaire", "non_lineaire"] if voie == "les_deux" else [voie]),
         "mesures": releves,
         "integrateur": methode if voie != "lineaire" else None,

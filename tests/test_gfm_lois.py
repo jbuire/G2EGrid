@@ -5,10 +5,10 @@ continu."""
 
 import numpy as np
 import pytest
-
 from g2egrid.catalogue import charger
-from g2egrid.elements.gfm import GFMdVOC, GFMMatching
 from g2egrid.tables import assembler
+
+from g2egrid.elements import GFMdVOC, GFMMatching
 
 TOUTES = ("T_GFM1s", "T_GFM2s", "T_GFM3s", "T_GFM4s")
 

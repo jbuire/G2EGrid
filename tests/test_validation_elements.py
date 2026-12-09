@@ -170,6 +170,13 @@ SEUIL = 5e-5
 #: Python le corrige. Seuil 1e-3 pour symSG.
 SEUIL_SMTR_SYMSG = 1e-3
 
+#: Le CSV a ete calcule par MATLAB quand le condensateur continu de GFL2.m
+#: valait 0,2 pu par defaut ; il vaut 2 pu depuis novembre 2026, en Python
+#: comme en MATLAB (docs/equivalence_matlab.md, section F). Le banc reprend
+#: donc 0,2 : il compare les MODELES a reglages egaux, et bode_equipements.m
+#: pose la meme valeur, qui redonne ce CSV.
+CDC_CSV = dict(Cdc_pu=0.2)
+
 EQUIPEMENTS = {
     "SM": (SynchronousMachine, {}),
     "GFM1": (GFM1, {}),
@@ -177,7 +184,7 @@ EQUIPEMENTS = {
     "GFM3": (GFM3, {}),
     "GFM4": (GFM4, {}),
     "GFL1": (GFL1, {}),
-    "GFL2": (GFL2, {}),
+    "GFL2": (GFL2, CDC_CSV),
 }
 
 
@@ -213,7 +220,7 @@ def test_profil_harmonise_contre_matlab():
         "H_GFM1_nqAVR": (GFM1, dict(gfm, nq=1 / KA)),
         "H_GFM3_nq4": (GFM3, dict(gfm, nq=0.04)),
         "H_GFL1": (GFL1, conv),
-        "H_GFL2": (GFL2, conv),
+        "H_GFL2": (GFL2, dict(conv, **CDC_CSV)),
     }
     for nom, (cls, kw) in cas.items():
         assert _ecart(banc(cls, **kw), T, nom) < SEUIL, nom

@@ -1,7 +1,7 @@
 # Sensibilités paramétriques
 
 La table des modes dit **qui** oscille ; la sensibilité dit **sur quoi agir**.
-g2egrid en offre deux niveaux :
+G2Egrid en offre deux niveaux :
 
 | Fonction | Rend | Désigne |
 |---|---|---|

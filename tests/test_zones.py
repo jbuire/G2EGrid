@@ -17,8 +17,6 @@ import re
 
 import numpy as np
 import pytest
-
-from g2egrid import catalogue
 from g2egrid.catalogue import charger, charger_reseau
 from g2egrid.export import vers_matlab
 from g2egrid.tables import TABLES, Tables, assembler
@@ -32,6 +30,8 @@ from g2egrid.zones import (
     reseau_depuis_json,
     reseau_vers_json,
 )
+
+from g2egrid import catalogue
 
 MATLAB = (
     catalogue.DOSSIER.parents[1]
@@ -589,7 +589,7 @@ def _matrices_m(source: str) -> dict[str, list[list[float]]]:
         i = ligne.find("%")
         lignes.append(ligne if i < 0 else ligne[:i])
     out: dict[str, list[list[float]]] = {}
-    for m in re.finditer(r"(\w+)\s*=\s*\[(.*?)\]\s*;", "\n".join(lignes), re.S):
+    for m in re.finditer(r"(\w+)\s*=\s*\[(.*?)\]\s*;", "\n".join(lignes), re.DOTALL):
         corps = [r.split() for r in m.group(2).split(";")]
         out[m.group(1)] = [[float(c) for c in r] for r in corps if r]
     return out
@@ -617,31 +617,69 @@ def test_export_matlab_de_wscc9_equivaut_a_wscc_m():
     ]
 
 
-def test_export_matlab_refuse_le_continu():
-    """Un reseau a liaison continue ampute de sa liaison n'est pas une
-    approximation du reseau : c'est un autre reseau, qui converge et qui ment."""
-    with pytest.raises(ValueError, match="continue"):
-        vers_matlab(charger("hvdc2t"))
+def test_export_matlab_refuse_le_continu_non_porte():
+    """Ce que G2Elin V2 ne porte pas du continu (ici les modes Vtheta et
+    droop) est un refus : un reseau a liaison continue ampute de sa commande
+    n'est pas une approximation du reseau, c'est un autre reseau, qui
+    converge et qui ment."""
+    with pytest.raises(ValueError, match="partie continue") as err:
+        vers_matlab(charger("cigre_b4"))
+    assert "Vtheta" in str(err.value) and "droop" in str(err.value)
 
 
-def test_export_matlab_avertit_de_ce_qu_il_laisse():
-    """Shunts et charges speciales partent en commentaire, avec un mot."""
+def test_export_matlab_du_continu_en_options():
+    """Le reseau continu passe en options de buildFromMatrices
+    (core/continu de G2Elin V2), un cable en conducteur equivalent."""
+    t = charger("hvdc2t")
+    source, av = vers_matlab(t)
+    # seuls les reglages de famille restent omis (le script de l'onglet Code
+    # les porte, en valeurs) : rien du continu
+    assert [a.split(" :")[0] for a in av] == ["GFM_PARAMS", "GFL_PARAMS"]
+    m = _matrices_m(source)
+    assert m["T_BusDC"] == [[float(v) for v in r] for r in t.T_BusDC]
+    assert m["T_ShuntsDC"] == [[float(v) for v in r] for r in t.T_ShuntsDC]
+    assert "T_VSCs = {" in source and "'VdcQ' ;" in source
+    assert (
+        "'T_BusDC', T_BusDC, 'T_LinesDC', T_LinesDC, ...\n"
+        "        'T_ShuntsDC', T_ShuntsDC, 'T_VSCs', T_VSCs);"
+    ) in source
+    # un cable monopole symetrique : la boucle traverse les deux poles
+    t = charger("cigre_b4_dcs1")
+    (ligne,) = t.T_LinesDC
+    assert ligne[7] == "monopole_sym"
+    (cable,) = _matrices_m(vers_matlab(t)[0])["T_LinesDC"]
+    assert cable[3:] == [ligne[3], 2 * ligne[4], 2 * ligne[5], ligne[6] / 2]
+
+
+def test_export_matlab_shunts_et_charges_speciales_en_options():
+    """Shunts (condensateur ou reactance) et charges speciales passent en
+    options ('T_Shunts', 'T_LoadsSpeciales') ; ce qui reste omis est dit."""
     t = charger("wscc9")
-    t.T_Shunts = [(1, 5, 0.2)]
-    t.T_Loads = [(1, 7, 0.5e6, 0.1e6, "P")]
+    t.T_Shunts = [(1, 5, 0.2), (2, 6, -0.1)]
+    t.T_Loads = [(1, 7, 0.5e6, 0.1e6, "p")]
     t.GFM_PARAMS = {"Kp": 0.02}
     source, av = vers_matlab(t)
-    assert len(av) == 3
-    assert any("T_Shunts" in a for a in av)
-    assert any("T_Loads" in a for a in av)
-    assert any("GFM_PARAMS" in a for a in av)
-    # ce qui est omis reste LISIBLE dans le fichier, en commentaire
-    assert "addShunt" in source
-    assert _matrices_m(source)["T_Loads"] == [
+    assert len(av) == 1 and "GFM_PARAMS" in av[0]
+    m = _matrices_m(source)
+    assert m["T_Shunts"] == [[1, 5, 0.2], [2, 6, -0.1]]
+    # la colonne de texte, normalisee comme l'assembleur la lit
+    assert "T_LoadsSpeciales = {\n        1, 7, 500000, 100000, 'P' ;" in source
+    assert "'T_Shunts', T_Shunts, 'T_LoadsSpeciales', T_LoadsSpeciales);" in source
+    # T_Loads reste celle des charges dynamiques (colonnes Pl/Ql de Y_DER)
+    assert m["T_Loads"] == [
         [1, 5, 125e6, 50e6],
         [2, 6, 90e6, 30e6],
         [3, 8, 100e6, 35e6],
     ]
+
+
+def test_export_matlab_type_inconnu_refuse():
+    """Une colonne de texte ne passe que si l'assembleur la comprend : elle
+    ne peut ni porter un type faux ni ajouter du code au fichier."""
+    t = charger("wscc9")
+    t.T_Loads = [(1, 7, 0.5e6, 0.1e6, "P'); system('id'); %")]
+    with pytest.raises(ValueError, match="inconnu"):
+        vers_matlab(t)
 
 
 def test_export_matlab_nomme_sa_fonction_comme_le_fichier():

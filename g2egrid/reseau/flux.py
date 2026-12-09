@@ -58,8 +58,8 @@ def flux_branches(net: Network, lf=None) -> list[Transit]:
             continue
         f, t = el.buses
         Vf, Vt = lf.V[idx[f]], lf.V[idx[t]]
-        y = 1.0 / complex(el.pdict["R"], el.pdict["X"])
-        n = el.pdict.get("n", 1.0)
+        R, X, n = el.serie_ybus()  # celle que le Y-bus inscrit
+        y = 1.0 / complex(R, X)
         i_f = y / (n * n) * Vf - y / n * Vt
         i_t = y * Vt - y / n * Vf
         Sf, St = Vf * np.conj(i_f), Vt * np.conj(i_t)

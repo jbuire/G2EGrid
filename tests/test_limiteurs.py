@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import g2egrid.catalogue as cat
 import numpy as np
 import pytest
-
-import g2egrid.catalogue as cat
 from g2egrid.tables import assembler
+
 from g2egrid.temporel import Manoeuvre, ModeleNonLineaire
 
 
@@ -171,7 +171,7 @@ def test_saturation_de_tension_du_gfl():
     5 ms a l'apparition du defaut, vers 0,053 s ; une resistance de causalite
     de 1e5 pu donne les memes basculements a 1e-5 s pres, celle de 100 pu de
     Node.m les masquait en chargeant les noeuds."""
-    from g2egrid.elements.gfl import GFL_DEFAULT
+    from g2egrid.elements import GFL_DEFAULT
     from g2egrid.elements.limiteurs import MMAX
 
     t = cat.charger("wscc9_faible")

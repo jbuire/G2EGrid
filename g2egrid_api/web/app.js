@@ -56,12 +56,26 @@ function el(nom, attrs = {}, ...enfants) {
     ? document.createElementNS("http://www.w3.org/2000/svg", nom)
     : document.createElement(nom);
   for (const [k, v] of Object.entries(attrs)) {
-    if (k === "class") n.setAttribute("class", v);
+    if (k === "class") { if (v) n.setAttribute("class", v); }
     else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
     else if (v !== null && v !== undefined) n.setAttribute(k, v);
   }
   for (const c of enfants) if (c !== null && c !== undefined) n.append(c);
   return n;
+}
+
+/** Un nom long sans espace (« SynchronousMachineTR », « source_tension »)
+ *  dans un <span>, en morceaux separes de <wbr> : il passe a la ligne entre
+ *  deux mots d'un nom en CamelCase, ou apres « _ », « / » ou « . », au lieu
+ *  de deborder. Un nom est une donnee : ni lui ni ses morceaux ne se
+ *  traduisent (« Charge » de « ChargeACPref » resterait sinon « Load »). */
+function nomCoupable(nom) {
+  const s = el("span", { "data-i18n": "non" });
+  String(nom ?? "").split(/(?<=[a-z0-9])(?=[A-Z])|(?<=[_/.])/).forEach((m, i) => {
+    if (i) s.append(el("wbr"));
+    s.append(m);
+  });
+  return s;
 }
 
 const fmt = (v, n = 4) =>
@@ -89,10 +103,6 @@ function modifie() {
   const rs = $("#rangee-mode-schema");
   if (rs) rs.hidden = true;
   arreterAnimationMode();
-  const rr = $("#rangee-rejeu");
-  if (rr) rr.hidden = true;
-  arreterRejeu();
-  E._rejeuT = null;
   if (E.reseau) aplatirBientot();
   dessiner();
   rendreTables();
@@ -163,8 +173,6 @@ function revenir(pas) {
   H.i = j;
   H.t = 0; // l'edition suivante ouvre une nouvelle entree
   majHistorique();
-  // l'onglet Blocs montre le schema de l'instantane retrouve (sous-systemes compris)
-  if (typeof rendreBlocs === "function" && $("#onglet-blocs").classList.contains("actif")) rendreBlocs();
   if (typeof rafraichirEquations === "function") rafraichirEquations();
   etat(pas < 0 ? `modification annulee (${H.i} en arriere possibles)` : "modification retablie");
 }
@@ -456,6 +464,40 @@ function nouveauNumero() {
   return ids.length ? Math.max(...ids) + 1 : 1;
 }
 
+/** Les noms que l'assembleur donne a l'element d'une ligne : le miroir de
+ *  g2egrid.reseau.noms.noms_element (les parametres propres a un element,
+ *  PARAMS_PAR_ELEMENT, sont ranges sous ce nom). */
+function nomsElementLigne(table, r) {
+  if (!r) return [];
+  if (/^T_GF[ML]\d+s$/.test(table)) return [`${table.slice(2, 5)}${+r[1]}`];
+  if (table === "T_SMs" || table === "T_IBs") return [`${table.slice(2, 4)}${+r[1]}`];
+  if (table === "T_Lines_SI" || table === "T_Lines_pu") return [`L${+r[0]}_${+r[1]}_${+r[2]}`];
+  if (table === "T_Transfos") return [`T${+r[0]}_${+r[1]}_${+r[2]}`];
+  if (table === "T_LinesDC") return [`CDC${+r[0]}_${+r[1]}_${+r[2]}`];
+  if (table === "T_Loads") return [`Load${r[4]}${+r[0]}_${+r[1]}`];
+  if (table === "T_Shunts") return [`Xsh${+r[0]}_${+r[1]}`, `Csh${+r[0]}_${+r[1]}`];
+  if (table === "T_Blocs") return [`Blocs${+r[0]}_${+r[1]}`];
+  if (table === "T_DCDC") return [`DCDC${+r[0]}_${+r[1]}`];
+  if (table === "T_LoadsDC") return [`LoadDC${+r[0]}_${+r[1]}`];
+  if (table === "Y_DER") return [`Load${+r[0]}`, `bus${+r[0]}`];
+  if (table === "T_BusDC") return [`bus${+r[0]}`];
+  if (table === "T_VSCs") return [`GFL${+r[1]}`, `GFM${+r[1]}`];
+  return [];
+}
+
+/** Retire de PARAMS_PAR_ELEMENT et de EQUATIONS_PAR_ELEMENT les elements qui
+ *  n'ont plus de ligne : un equipement supprime ne laisse ni ses valeurs ni
+ *  ses equations modifiees au prochain pose a sa place. */
+function nettoyerParamsElements() {
+  const dicts = [E.tables && E.tables.PARAMS_PAR_ELEMENT, E.tables && E.tables.EQUATIONS_PAR_ELEMENT]
+    .filter((d) => d && Object.keys(d).length);
+  if (!dicts.length) return;
+  const vivants = new Set();
+  for (const table of Object.keys(E.defauts.tables || {}))
+    for (const r of lignes(table)) for (const n of nomsElementLigne(table, r)) vivants.add(n);
+  for (const d of dicts) for (const n of Object.keys(d)) if (!vivants.has(n)) delete d[n];
+}
+
 function nouvelId(table) {
   const ids = lignes(table).map((r) => +r[0]);
   return ids.length ? Math.max(...ids) + 1 : 1;
@@ -467,6 +509,9 @@ function equipementsDuBus(b) {
   for (const [fam, spec] of Object.entries(E.defauts.equipements)) {
     lignes(spec.table).forEach((r, i) => {
       if (+r[1] !== b) return;
+      // un equipement JSON purement continu se dessine sur son noeud,
+      // une branche (deux ports de meme genre) entre ses deux bus
+      if (spec.table === "T_Blocs" && (modeleContinuSeul(r[2]) || modeleBranche(r[2]))) return;
       // un shunt a B < 0 est une REACTANCE : meme table, autre symbole
       const famille = spec.table === "T_Shunts" && +r[2] < 0 ? "Reactance" : fam;
       out.push({ famille, table: spec.table, index: i, couleur: spec.couleur });
@@ -522,6 +567,11 @@ function branchesDC() {
   lignes("T_LinesDC").forEach((r, i) =>
     out.push({ table: "T_LinesDC", index: i, de: +r[1], vers: +r[2], genre: "cable" })
   );
+  // une branche continue decrite en JSON (T_Blocs : BusID -> BusTo)
+  lignes("T_Blocs").forEach((r, i) => {
+    if (formeModele(r[2]) === "DC+DC" && r.length > 4 && r[4] !== null && r[4] !== "")
+      out.push({ table: "T_Blocs", index: i, de: +r[1], vers: +r[4], genre: "cable" });
+  });
   lignes("T_VSCs").forEach((r, i) =>
     out.push({ table: "T_VSCs", index: i, de: +r[1], vers: +r[2], genre: "vsc" })
   );
@@ -538,7 +588,27 @@ function convertisseurDuBus(b) {
     const i = lignes(table).findIndex((r) => +r[1] === b);
     if (i >= 0) return { table, famille: fam, index: i };
   }
+  // un convertisseur decrit en equations (T_Blocs, un port de chaque genre) :
+  // formeur ou suiveur selon son modele, et les modes qu'il sait tenir
+  const i = lignes("T_Blocs").findIndex((r) => +r[1] === b && modeleConvertisseur(r[2]));
+  if (i >= 0) {
+    const nom = lignes("T_Blocs")[i][2];
+    return { table: "T_Blocs", famille: modeleFormeur(nom) ? "GFM3" : "GFL2", index: i, modes: modesModele(nom) };
+  }
   return null;
+}
+
+/** Les modes de load flow admis pour le convertisseur ``conv``. */
+function modesConvertisseur(conv) {
+  if (!conv) return [];
+  return conv.modes || (E.defauts.modes_vsc || {})[conv.famille] || [];
+}
+
+/** La puissance nominale du convertisseur ``conv`` (colonne Sn_VA). */
+function snConvertisseur(conv) {
+  if (!conv) return E.tables.Sb;
+  const r = lignes(conv.table)[conv.index];
+  return conv.table === "T_Blocs" ? +(r[3] || E.tables.Sb) : +r[2];
 }
 
 function branches() {
@@ -547,6 +617,11 @@ function branches() {
     lignes(t).forEach((r, i) =>
       out.push({ table: t, index: i, de: +r[1], vers: +r[2], transfo: t === "T_Transfos" })
     );
+  // une branche alternative decrite en JSON (T_Blocs : BusID -> BusTo)
+  lignes("T_Blocs").forEach((r, i) => {
+    if (formeModele(r[2]) === "AC+AC" && r.length > 4 && r[4] !== null && r[4] !== "")
+      out.push({ table: "T_Blocs", index: i, de: +r[1], vers: +r[4], transfo: false });
+  });
   return out;
 }
 
@@ -834,7 +909,7 @@ function symbole(fam, couleur, sel, source = null, u = null) {
       trait(x1, x1 - c, x2, x2 - c, 1.2);
     }
   } else if (fam === "Blocs") {
-    // un schema-bloc en miniature : deux blocs relies, dans un cadre
+    // un equipement decrit en JSON : deux boites reliees, dans un cadre
     g.append(el("rect", { x: -14, y: -12, width: 28, height: 24, rx: 3, fill: "#fff", stroke: encre, "stroke-width": ep }));
     g.append(el("rect", { x: -10, y: -5, width: 7, height: 10, fill: "none", stroke: encre, "stroke-width": 1.3 }));
     g.append(el("rect", { x: 3, y: -5, width: 7, height: 10, fill: "none", stroke: encre, "stroke-width": 1.3 }));
@@ -961,6 +1036,58 @@ function equipementsDessines(b, r) {
   return eq;
 }
 
+/** Une puissance lisible : quatre chiffres significatifs au plus, en
+ *  G/M/k + ``unite`` (VA, ou W d'un DC/DC). */
+function formatPuissance(v, unite = "VA") {
+  const [x, p] = v >= 1e9 ? [v / 1e9, "G"] : v >= 1e6 ? [v / 1e6, "M"] : v >= 1e3 ? [v / 1e3, "k"] : [v, ""];
+  const n = x >= 1000 ? 0 : x >= 100 ? 1 : x >= 10 ? 2 : 3;
+  return `${fmt(x, n)} ${p}${unite}`;
+}
+
+/** La puissance nominale de la ligne ``table[index]`` (colonne Sn_VA, ou
+ *  Pn_W d'un DC/DC), en texte ; null pour une table qui n'en a pas, ou un
+ *  element de T_Blocs qui ne la donne pas. */
+function textePuissance(table, index) {
+  const cols = COLS(table);
+  let j = cols.indexOf("Sn_VA"), unite = "VA";
+  if (j < 0) {
+    j = cols.indexOf("Pn_W");
+    unite = "W";
+  }
+  const r = j < 0 ? null : lignes(table)[index];
+  const v = r ? +r[j] : NaN;
+  return v > 0 ? formatPuissance(v, unite) : null;
+}
+
+/** Afficher les puissances nominales sur le schema (case de la palette). */
+function voirPuissances() {
+  const c = $("#voir-puissances");
+  return !c || c.checked;
+}
+
+/** L'etiquette de puissance d'un symbole, posee en ``(x, y)`` et ancree pour
+ *  s'eloigner du symbole dans la direction ``d``. ``bord = [xa, W]`` : son
+ *  abscisse dans le schema et la largeur de celui-ci ; une etiquette qui en
+ *  sortirait (un symbole au bord) est decalee pour rester lisible. */
+function etiquettePuissance(x, y, d, texte, bord = null) {
+  const ancre = d[0] > 0.45 ? "start" : d[0] < -0.45 ? "end" : "middle";
+  const dy = ancre !== "middle" ? 3 : d[1] > 0 ? 9 : -2;
+  if (bord) {
+    const [xa, W] = bord;
+    const l = 5.2 * texte.length; // largeur estimee, a 9 px
+    const g0 = ancre === "start" ? xa : ancre === "end" ? xa - l : xa - l / 2;
+    if (g0 < 2) x += 2 - g0;
+    else if (g0 + l > W - 2) x -= g0 + l - (W - 2);
+  }
+  return el("text", { x, y: y + dy, "text-anchor": ancre, class: "etiquette puissance", "data-puissance": "" }, texte);
+}
+
+/** La largeur du schema ``svg``, en unites de son viewBox. */
+function largeurSchema(svg) {
+  const v = svg.viewBox && svg.viewBox.baseVal;
+  return v && v.width ? v.width : 1000;
+}
+
 function texteEquipement(e, b) {
   if (e.famille === "ChargeYDER") {
     const r = lignes("Y_DER").find((x) => +x[0] === b);
@@ -989,7 +1116,7 @@ function texteEquipement(e, b) {
  *  libre. Chaque symbole porte ``data-sel-*`` -- le cliquer selectionne SON
  *  equipement -- et ``data-bus`` -- les outils qui attendent un bus (ligne,
  *  transfo, raccordement) le prennent pour celui de son bus. */
-function poserSymboles(g, svg, b, p, eq, interactif, estSel, bornes = null) {
+function poserSymboles(g, svg, b, p, eq, interactif, estSel, bornes = null, puissances = false) {
   if (!eq.length) return [0, 1];
   const d = directionLibre(svg, b);
   eq.forEach((e, k) => {
@@ -1025,6 +1152,17 @@ function poserSymboles(g, svg, b, p, eq, interactif, estSel, bornes = null) {
       const boite = symbole(e.famille, e.couleur, sel, null, u);
       boite.setAttribute("transform", `translate(${c[0]},${c[1]})`);
       groupe.append(boite);
+      const sn = puissances ? textePuissance(e.table, e.index) : null;
+      if (sn) {
+        // les deux cotes libres de la boite (ni le bus, ni le continu) : le
+        // nom de la famille est sur l'un (``n``, voir symbole), la puissance
+        // sur l'autre ; un DC/DC, sans nom, la porte du cote ``n``
+        let n = [-u[1], u[0]];
+        if (n[1] > 0 || (Math.abs(n[1]) < 1e-9 && n[0] < 0)) n = [-n[0], -n[1]];
+        const m = e.famille === "DCDC" ? n : [-n[0], -n[1]];
+        const x = c[0] + m[0] * 24;
+        groupe.append(etiquettePuissance(x, c[1] + m[1] * 24, m, sn, [x, largeurSchema(svg)]));
+      }
       if (lien) {
         if (bornes) bornes[b] = dc;
       } else {
@@ -1047,6 +1185,14 @@ function poserSymboles(g, svg, b, p, eq, interactif, estSel, bornes = null) {
       g.append(el("line", { x1: p[0], y1: p[1], x2: cx, y2: cy, stroke: sel ? ROUGE_SEL : e.couleur, "stroke-width": 2 }));
       groupe = symbole(e.famille, e.couleur, sel, sourceEquipement(e.table, e.index));
       groupe.setAttribute("transform", `translate(${cx},${cy})`);
+      const sn = puissances ? textePuissance(e.table, e.index) : null;
+      if (sn) {
+        // a cote du symbole (le bus est d'un cote, le bord du schema souvent
+        // de l'autre) : dessous, ou a droite s'il est pose a la verticale
+        let n = [-dk[1], dk[0]];
+        if (Math.abs(n[1]) > 0.45 ? n[1] < 0 : n[0] < 0) n = [-n[0], -n[1]];
+        groupe.append(etiquettePuissance(n[0] * 20, n[1] * 20, n, sn, [cx + n[0] * 20, largeurSchema(svg)]));
+      }
     }
     if (e.table !== "__instance" && (estOuvert(e.table, e.index) || horsTension(b))) {
       groupe.setAttribute("opacity", "0.35");
@@ -1072,7 +1218,7 @@ function poserSymboles(g, svg, b, p, eq, interactif, estSel, bornes = null) {
 /** Dessine le reseau en symboles unifilaires. `couleurBus(b)` colore les
  *  noeuds (le load flow s'en sert pour le module de tension), `etiquette(b)`
  *  ajoute un texte sous chaque bus. */
-function dessinerSchema(svg, { couleurBus, etiquette, interactif, transit, couleurBranche } = {}) {
+function dessinerSchema(svg, { couleurBus, etiquette, interactif, transit, couleurBranche, puissances = false } = {}) {
   svg.textContent = "";
   const g = el("g");
   const estSel = (table, index) => !!(E.sel && E.sel.table === table && E.sel.index === index);
@@ -1104,6 +1250,15 @@ function dessinerSchema(svg, { couleurBus, etiquette, interactif, transit, coule
       "stroke-dasharray": ouverte ? "6 4" : null,
     }));
     if (b.transfo) g.append(symboleTransfo(a, c, sel ? ROUGE_SEL : "#344054", sel));
+    const sn = b.transfo && puissances ? textePuissance(b.table, b.index) : null;
+    if (sn) {
+      // a cote des deux cercles, du cote du haut
+      const L = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1;
+      let n = [-(c[1] - a[1]) / L, (c[0] - a[0]) / L];
+      if (n[1] > 0) n = [-n[0], -n[1]];
+      const mx = (a[0] + c[0]) / 2 + n[0] * 14, my = (a[1] + c[1]) / 2 + n[1] * 14;
+      g.append(etiquettePuissance(mx, my, n, sn, [mx, largeurSchema(svg)]));
+    }
     if (ouverte)
       for (const f of [0.18, 0.82])
         g.append(marqueOuvert(a[0] + (c[0] - a[0]) * f, a[1] + (c[1] - a[1]) * f));
@@ -1125,7 +1280,9 @@ function dessinerSchema(svg, { couleurBus, etiquette, interactif, transit, coule
         `${fmt(Math.abs(P) * E.tables.Sb / 1e6, 1)} MW`));
     }
     g.append(prise(a, c, b.table, b.index, () =>
-      `${b.transfo ? "transformateur" : "ligne"} #${lignes(b.table)[b.index][0]} : bus ${b.de} - ${b.vers}` +
+      (b.table === "T_Blocs"
+        ? `${lignes(b.table)[b.index][2]} #${lignes(b.table)[b.index][0]} : bus ${b.de} - ${b.vers}`
+        : `${b.transfo ? "transformateur" : "ligne"} #${lignes(b.table)[b.index][0]} : bus ${b.de} - ${b.vers}`) +
       (ouverte ? "\n" + "disjoncteur OUVERT" : morte ? "\n" + "hors tension" : "")));
   }
 
@@ -1142,7 +1299,9 @@ function dessinerSchema(svg, { couleurBus, etiquette, interactif, transit, coule
       "stroke-width": sel ? 3.5 : b.genre === "cable" ? 2.6 : 2,
     }));
     g.append(prise(a, c, b.table, b.index, () =>
-      b.genre === "cable"
+      b.table === "T_Blocs"
+        ? `${lignes(b.table)[b.index][2]} #${lignes(b.table)[b.index][0]} : bus ${b.de} - ${b.vers}`
+        : b.genre === "cable"
         ? `cable continu #${lignes(b.table)[b.index][0]} : bus ${b.de} - ${b.vers}`
         : `VSC #${lignes(b.table)[b.index][0]} : bus alternatif ${b.de} -> bus continu ${b.vers}` +
           "\n" + `mode ${lignes(b.table)[b.index][3]}`));
@@ -1164,7 +1323,7 @@ function dessinerSchema(svg, { couleurBus, etiquette, interactif, transit, coule
       if (+inst.bus_amont === b)
         eq.push({ famille: "Zone", table: "__instance", index: k, couleur: "#7a4fa3", inst });
     });
-    dirs[b] = { d: poserSymboles(g, svg, b, versPixels(svg, positionBus(b)), eq, interactif, estSel, bornesDC), n: eq.length };
+    dirs[b] = { d: poserSymboles(g, svg, b, versPixels(svg, positionBus(b)), eq, interactif, estSel, bornesDC, puissances), n: eq.length };
   }
   for (const b of branchesDC())
     if (b.genre === "vsc") lienDC(b, bornesDC[b.de] || versPixels(svg, positionBus(b.de)));
@@ -1180,7 +1339,10 @@ function dessinerSchema(svg, { couleurBus, etiquette, interactif, transit, coule
     lignes("T_LoadsDC").forEach((r, i) => {
       if (+r[1] === b) eq.push({ famille: "ChargeDC", table: "T_LoadsDC", index: i, couleur: couleurFamille("ChargeDC") });
     });
-    dirs[b] = { d: poserSymboles(g, svg, b, versPixels(svg, positionBus(b)), eq, interactif, estSel), n: eq.length };
+    lignes("T_Blocs").forEach((r, i) => {
+      if (+r[1] === b && modeleContinuSeul(r[2])) eq.push({ famille: "Blocs", table: "T_Blocs", index: i, couleur: couleurFamille("Blocs") });
+    });
+    dirs[b] = { d: poserSymboles(g, svg, b, versPixels(svg, positionBus(b)), eq, interactif, estSel, null, puissances), n: eq.length };
   }
 
   // Les textes evitent le cote ou partent les symboles : le numero au-dessus
@@ -1315,7 +1477,6 @@ const PALETTE = [
       { outil: "gfl_batterie", titre: "GFL batterie", icone: "GFL", source: "batterie" },
       { outil: "gfl_dc", titre: "GFL sur bus DC", icone: "GFL", source: "DC" },
       { outil: "dcdc", titre: "DC/DC (batterie ou PV)", icone: "DCDC", source: "PV", aide: "sur un bus continu : un PV a puissance constante, que ses proprietes passent en batterie" },
-      { outil: "Blocs", titre: "Element a schema-bloc", icone: "Blocs", aide: "Element a schema-bloc : cliquer un bus pour y raccorder le modele courant de l'onglet Blocs (sur son propre bus, derriere un transformateur)" },
     ],
   },
   {
@@ -1547,6 +1708,42 @@ function initCanevas() {
       }
       return;
     }
+    if (b !== null && E.outil === "Blocs" && !modeleCourant()) {
+      etat("choisir d'abord un equipement dans le catalogue (« Poser sur le reseau »)", true);
+      return;
+    }
+    if (b !== null && E.outil === "Blocs" && modeleBranche(modeleCourant())) {
+      // une branche relie deux bus du genre de ses ports : from, puis to
+      const continue_ = formeModele(modeleCourant()) === "DC+DC";
+      if (dc !== continue_) {
+        etat(continue_ ? "ce modele relie deux bus CONTINUS" : "ce modele relie deux bus alternatifs", true);
+        return;
+      }
+      if (E.attente === null) {
+        E.attente = b;
+        dessiner();
+      } else if (E.attente !== b) {
+        poserBlocsBranche(E.attente, b);
+        E.attente = null;
+        outil("select");
+      }
+      return;
+    }
+    if (b !== null && E.outil === "Blocs" && modeleCharge(modeleCourant()) && !dc) {
+      poserBlocsCharge(b);
+      outil("select");
+      return;
+    }
+    if (b !== null && E.outil === "Blocs" && modeleContinuSeul(modeleCourant())) {
+      // un equipement purement continu se pose sur un noeud CONTINU
+      if (!dc) {
+        etat("ce modele n'a qu'un port continu : cliquer un bus CONTINU", true);
+        return;
+      }
+      poserBlocsContinu(b);
+      outil("select");
+      return;
+    }
     if (b !== null && dc) return;  // les outils alternatifs ignorent le continu
     if (b !== null && ["ligne", "ligne_si", "transfo"].includes(E.outil)) {
       if (E.attente === null) {
@@ -1688,7 +1885,7 @@ function halo(svg, b) {
 
 /** Le schema, et le halo des bus du groupe s'il y en a un. */
 function dessinerCanevas(svg) {
-  dessinerSchema(svg, { interactif: true });
+  dessinerSchema(svg, { interactif: true, puissances: voirPuissances() });
   if (E.multi) for (const b of E.multi) halo(svg, b);
 }
 
@@ -1709,7 +1906,7 @@ function commencerGroupe(svg, ev) {
 
 // --- definir une zone : un rectangle autour des bus ------------------------
 function dessinerLasso(svg) {
-  dessinerSchema(svg, { interactif: true });
+  dessinerSchema(svg, { interactif: true, puissances: voirPuissances() });
   const l = E.lasso;
   if (!l) return;
   const x = Math.min(l.x0, l.x1), y = Math.min(l.y0, l.y1);
@@ -1872,11 +2069,25 @@ function copier() {
     famille: fam ? fam[0] : null,
     ligne: JSON.parse(JSON.stringify(ligne)),
     reglages: JSON.parse(JSON.stringify((E.tables.PARAMS_PAR_BUS || {})[String(bus)] || null)),
+    // les parametres propres a l'element (fiche), sous son nom, et ses
+    // equations modifiees sur place
+    propres: JSON.parse(JSON.stringify((E.tables.PARAMS_PAR_ELEMENT || {})[nomsElementLigne(table, ligne)[0]] || null)),
+    equations: JSON.parse(JSON.stringify((E.tables.EQUATIONS_PAR_ELEMENT || {})[nomsElementLigne(table, ligne)[0]] || null)),
     transfo: raccord && !TABLES_SUR_BUS.includes(table) ? JSON.parse(JSON.stringify(raccord)) : null,
     // la consigne de l'unite (V, Pg, Qg) est sur la ligne Y_DER de son bus
     consigne: JSON.parse(JSON.stringify(lignes("Y_DER").find((r) => +r[0] === bus) || null)),
   };
   etat(`${table} #${ligne[0]} copie : "Coller" puis cliquer un bus`);
+}
+
+/** Les parametres propres et les equations modifiees de l'original, poses
+ *  sur la copie (sous son nom). */
+function collerPropres(P, ligne) {
+  if (!P.propres && !P.equations) return;
+  const nom = nomsElementLigne(P.table, ligne)[0];
+  if (!nom) return;
+  if (P.propres) (E.tables.PARAMS_PAR_ELEMENT = E.tables.PARAMS_PAR_ELEMENT || {})[nom] = JSON.parse(JSON.stringify(P.propres));
+  if (P.equations) (E.tables.EQUATIONS_PAR_ELEMENT = E.tables.EQUATIONS_PAR_ELEMENT || {})[nom] = JSON.parse(JSON.stringify(P.equations));
 }
 
 function coller() {
@@ -1901,6 +2112,7 @@ function collerSur(b) {
     l[0] = nouvelId(P.table);
     l[1] = b;
     lignes(P.table).push(l);
+    collerPropres(P, l);
     selectionner(P.table, lignes(P.table).length - 1);
     modifie();
     return;
@@ -1913,6 +2125,7 @@ function collerSur(b) {
   // ...puis les valeurs de l'original, colonne par colonne (sauf ID et bus)
   for (let j = 2; j < P.ligne.length; j++) neuf[j] = P.ligne[j];
   if (P.reglages) (E.tables.PARAMS_PAR_BUS = E.tables.PARAMS_PAR_BUS || {})[String(terminal)] = JSON.parse(JSON.stringify(P.reglages));
+  collerPropres(P, neuf);
   if (P.transfo) {
     const tr = lignes("T_Transfos");
     const r = tr[tr.length - 1];
@@ -1974,30 +2187,104 @@ function poserEquipement(famille, bus, outilNom = famille) {
     // donne, par son bus amont. Y poser un slack la ferait refuser a
     // l'aplatissement -- on ne le fait donc jamais dans une vue de zone.
     const enZone = E.reseau && E.vue !== "transport";
-    // Par convention, un GFL est un PV (photovoltaique) : il suit, a sa
-    // puissance MPPT, sans tenir la tension -- un bus PQ, jamais le slack.
-    // Un GFM est a batterie et une SM tient sa tension : bus PV, ou slack
-    // s'il est le premier formeur de son ile.
-    // un element a schema-bloc qui ecrit son angle et sa vitesse (sorties
-    // theta et w) est un FORMEUR, comme un GFM ; sinon il suit, comme un GFL
-    const suiveur = famille.startsWith("GFL") || (famille === "Blocs" && !modeleBlocsFormeur(modeleBlocsCourant()));
-    const slack = suiveur ? 3 : enZone ? 2 : ileDuBus(bus).some((x) => {
+    // Le type du bus vient du comportement PAR DEFAUT de l'equipement, la cle
+    // load_flow de son fichier (un modele du catalogue : la sienne) : une
+    // machine synchrone ou un bus infini (slack) tient le slack de son ile,
+    // sauf si l'un d'eux le tient deja -- pris a un formeur, l'ancien slack
+    // devient PV ; un formeur (PV) est un noeud PV, ou la reference de son ile
+    // s'il en est le premier ; un suiveur (PQ : un photovoltaique a sa
+    // puissance MPPT) est un noeud PQ, jamais le slack. Ce type se change
+    // ensuite dans son point de fonctionnement (fiche, double-clic).
+    const lf = famille === "Blocs"
+      ? comportementModele(modeleCourant())
+      : comportementClasse(classesModele(table, [0, b, E.tables.Sb])[0]);
+    const suiveur = famille.startsWith("GFL") || lf === "PQ";
+    // un convertisseur a port continu tient deux grandeurs : jamais le slack
+    const convertisseur = famille === "Blocs" && modeleConvertisseur(modeleCourant());
+    const ile = ileDuBus(bus);
+    const slackDeLIle = () => ile.filter((x) => {
       const r = lignes("Y_DER").find((y) => +y[0] === x);
       return r && +r[1] === 1;
-    })
-      ? 2
-      : 1;
+    });
+    let slack = suiveur ? 3 : enZone || convertisseur ? 2 : slackDeLIle().length ? 2 : 1;
+    let cede = [];
+    if (lf === "slack" && !enZone) {
+      // il tient le slack de son ile, sauf si une machine synchrone ou un bus
+      // infini le tient deja ; pris a un formeur, l'ancien slack devient PV
+      const tenu = slackDeLIle().filter((x) => equipementsDuBus(x).some((e) =>
+        e.table === "T_SMs" || e.table === "T_IBs" ||
+        (e.table === "T_Blocs" && comportementModele(lignes("T_Blocs")[e.index][2]) === "slack")));
+      if (!tenu.length) {
+        cede = slackDeLIle();
+        for (const x of cede) lignes("Y_DER").find((y) => +y[0] === x)[1] = 2;
+        slack = 1;
+      }
+    }
     lignes("Y_DER").push([b, slack, un, 1.0, 0, 0, 0, 0, 0]);
     const p = positionBus(bus);
     E.positions[String(b)] = placeLibre(p, b);
     if (famille === "IB") lignes(table).push([nouvelId(table), b, E.tables.Sb, 1.0, 0, 0.001, 0.05]);
     else if (famille === "SM") lignes(table).push([nouvelId(table), b, E.tables.Sb]);
-    else if (famille === "Blocs") lignes(table).push([nouvelId(table), b, modeleBlocsCourant(), E.tables.Sb]);
+    else if (famille === "Blocs") lignes(table).push([nouvelId(table), b, modeleCourant(), E.tables.Sb]);
     else lignes(table).push([nouvelId(table), b, E.tables.Sb, 40e3]);
     lignes("T_Transfos").push([nouvelId("T_Transfos"), bus, b, E.tables.Sb, hote[2], un, 0.0, 0.05]);
+    if (cede.length) {
+      selectionner(table, lignes(table).length - 1);
+      modifie();
+      etat(`${famille === "Blocs" ? modeleCourant() : famille} tient le slack (bus ${b}) ; le bus ${cede.join(", ")} devient un noeud PV`);
+      return;
+    }
+    if (convertisseur) {
+      const bDC = raccorderBlocsDC(b);
+      selectionner(table, lignes(table).length - 1);
+      modifie();
+      etat(`${modeleCourant()} pose : bus alternatif ${b} raccorde au bus ${bus} ; bus continu ${bDC}, a relier a un reseau DC par un cable continu ; commande ${lignes("T_VSCs").at(-1)[3]}`);
+      return;
+    }
   }
   selectionner(table, lignes(table).length - 1);
   modifie();
+}
+
+/** Une branche decrite en JSON (deux ports de meme genre), du bus ``de``
+ *  (son port from, colonne BusID) au bus ``vers`` (son port to, BusTo). */
+function poserBlocsBranche(de, vers) {
+  lignes("T_Blocs").push([nouvelId("T_Blocs"), de, modeleCourant(), E.tables.Sb, vers]);
+  selectionner("T_Blocs", lignes("T_Blocs").length - 1);
+  modifie();
+}
+
+/** Une charge decrite en JSON, sur le bus qu'elle alimente : sa puissance
+ *  nominale, un dixieme de la base du reseau, est celle ou sa consommation
+ *  (P0, Q0 en pu de cette puissance) est lue. */
+function poserBlocsCharge(bus) {
+  lignes("T_Blocs").push([nouvelId("T_Blocs"), bus, modeleCourant(), E.tables.Sb / 10]);
+  selectionner("T_Blocs", lignes("T_Blocs").length - 1);
+  modifie();
+}
+
+/** Un equipement JSON purement continu, sur le noeud continu ``bus``. */
+function poserBlocsContinu(bus) {
+  lignes("T_Blocs").push([nouvelId("T_Blocs"), bus, modeleCourant(), E.tables.Sb]);
+  selectionner("T_Blocs", lignes("T_Blocs").length - 1);
+  modifie();
+}
+
+/** Le bus continu d'un convertisseur decrit en equations, pose au bus
+ *  alternatif ``bAC``, et la ligne de T_VSCs qui l'y raccorde -- comme un GFM
+ *  ou un GFL pose « sur bus DC ». Seul sur son noeud, il en tient la tension
+ *  s'il le sait (un mode Vdc...), et sa commande est accordee a l'ile
+ *  continue parmi les modes que son modele sait tenir. */
+function raccorderBlocsDC(bAC) {
+  const bDC = nouveauNumero();
+  const unDC = lignes("T_BusDC").length ? lignes("T_BusDC")[0][2] : 40e3;
+  const modes = modesModele(modeleCourant());
+  const mode = modes.find((m) => String(m).startsWith("Vdc")) || modes[0];
+  lignes("T_BusDC").push([bDC, String(mode).startsWith("Vdc") ? 1 : 2, unDC, 1.0, 0]);
+  E.positions[String(bDC)] = placeLibre(E.positions[String(bAC)], bDC);
+  lignes("T_VSCs").push([nouvelId("T_VSCs"), bAC, bDC, mode]);
+  accorderIleDC(bDC);
+  return bDC;
 }
 
 /** Les bus alternatifs relies a ``b`` par des branches, ``b`` compris. */
@@ -2155,18 +2442,23 @@ function accorderIleDC(busDC) {
   };
   const modeP = (r) => (gfl(r) ? "PQ" : "PV");
   const modeV = (r) => (gfl(r) ? "VdcQ" : "VdcV");
+  // un convertisseur decrit en equations ne tient que les modes de son modele
+  const permis = (r, m) => {
+    const c = convertisseurDuBus(+r[1]);
+    return !c || !c.modes || c.modes.includes(m);
+  };
   const tient = (r) => String(r[3]).startsWith("Vdc");
   const batterie = lignes("T_DCDC").find((r) => ile.has(+r[1]) && String(r[3]).toLowerCase() === "batterie");
   const avant = vscs.map((r) => r[3]);
   // un statisme fixe aussi le niveau de tension ; un formeur offshore
   // (Vtheta) ne le fixe pas, et sa commande ne se change pas
   const statisme = vscs.some((r) => r[3] === "droop");
-  if (vscs.length === 1 && batterie) vscs[0][3] = modeP(vscs[0]);
+  if (vscs.length === 1 && batterie && permis(vscs[0], modeP(vscs[0]))) vscs[0][3] = modeP(vscs[0]);
   else if (!vscs.some(tient) && !batterie && !statisme) {
     // aucune reference : un convertisseur, et un seul, la devient. Plusieurs
     // references a des noeuds distincts sont admises (CIGRE B4) : on n'en
     // retire jamais une qu'on a posee
-    const ref = vscs.find((r) => r[3] !== "Vtheta");
+    const ref = vscs.find((r) => r[3] !== "Vtheta" && permis(r, modeV(r)));
     if (ref) ref[3] = modeV(ref);
   }
   const tenus = new Set(vscs.filter(tient).map((r) => +r[2]));
@@ -2226,9 +2518,15 @@ function poserVSC(busAC, busDC) {
   // Le premier raccorde tient la tension continue, les suivants leur
   // puissance : une ile continue a besoin d'exactement une reference.
   const tient = lignes("T_VSCs").some((r) => String(r[3]).startsWith("Vdc"));
-  const mode = conv.famille === "GFL2" ? (tient ? "PQ" : "VdcQ") : tient ? "PV" : "VdcV";
+  let mode = conv.famille === "GFL2" ? (tient ? "PQ" : "VdcQ") : tient ? "PV" : "VdcV";
+  if (conv.modes && !conv.modes.includes(mode)) {
+    // un convertisseur decrit en equations : un des modes de son modele
+    mode = (!tient && conv.modes.find((m) => String(m).startsWith("Vdc"))) ||
+      conv.modes.find((m) => !String(m).startsWith("Vdc")) || conv.modes[0];
+  }
   const unDC = (lignes("T_BusDC").find((r) => +r[0] === busDC) || [0, 0, 40e3])[2];
-  lignes(conv.table)[conv.index][3] = unDC;
+  // la colonne Vdc_V suit le noeud ; un modele en equations n'en a pas
+  if (conv.table !== "T_Blocs") lignes(conv.table)[conv.index][3] = unDC;
   lignes("T_VSCs").push([nouvelId("T_VSCs"), busAC, busDC, mode]);
   // la regle ci-dessus compte les references de TOUT le reseau ; c'est par
   // ile continue qu'il en faut une, et une batterie peut la fournir
@@ -2364,6 +2662,8 @@ function supprimerSelection() {
       E.tables[spec.table] = lignes(spec.table).filter((r) => +r[1] !== b);
     // le raccordement continu part avec le convertisseur qui le portait
     E.tables.T_VSCs = lignes("T_VSCs").filter((r) => +r[1] !== b);
+    // une branche de T_Blocs part avec l'un ou l'autre de ses bus
+    E.tables.T_Blocs = lignes("T_Blocs").filter((r) => !(r.length > 4 && +r[4] === b));
     delete E.positions[String(b)];
   }
   if (table === "T_BusDC") {
@@ -2373,9 +2673,14 @@ function supprimerSelection() {
     E.tables.T_DCDC = lignes("T_DCDC").filter((r) => +r[1] !== b);
     E.tables.T_LoadsDC = lignes("T_LoadsDC").filter((r) => +r[1] !== b);
     E.tables.T_VSCs = lignes("T_VSCs").filter((r) => +r[2] !== b);
+    // les equipements JSON poses sur ce noeud, et les branches qui y aboutissent
+    E.tables.T_Blocs = lignes("T_Blocs").filter(
+      (r) => !(+r[1] === b && formeModele(r[2]).startsWith("DC")) && !(r.length > 4 && +r[4] === b)
+    );
     delete E.positions[String(b)];
   }
   lignes(table).splice(index, 1);
+  nettoyerParamsElements();
   E.sel = null;
   modifie();
 }
@@ -2438,6 +2743,22 @@ function champsTopologieDC(ligne) {
   ];
 }
 
+/** Le bus du port to d'un equipement JSON a deux ports (colonne facultative
+ *  BusTo de T_Blocs) : celui d'une branche, ou le noeud continu d'un
+ *  convertisseur sans ligne de T_VSCs (vide : sa ligne de T_VSCs). */
+function champBusTo(ligne) {
+  const c = el("input", { type: "number", step: "1", value: ligne.length > 4 && ligne[4] !== null ? ligne[4] : "" });
+  c.addEventListener("change", () => {
+    const v = parseInt(c.value, 10);
+    ligne[4] = Number.isNaN(v) ? null : v;
+    modifie();
+  });
+  return [
+    el("label", { title: "Le bus du port to : celui d'une branche, ou le noeud continu d'un convertisseur (vide : sa ligne de T_VSCs)" }, "BusTo"),
+    c,
+  ];
+}
+
 function rendreInspecteur() {
   const n = $("#inspecteur");
   n.textContent = "";
@@ -2486,7 +2807,7 @@ function rendreInspecteur() {
       // reactif. Proposer les autres reviendrait a laisser composer un
       // reseau que l'assembleur refusera.
       const conv = convertisseurDuBus(+ligne[1]);
-      const modes = (conv && (E.defauts.modes_vsc || {})[conv.famille]) || [];
+      const modes = modesConvertisseur(conv);
       champ = el("select", {});
       if (!modes.length) champ.append(el("option", { value: "" }, "(aucun convertisseur sur ce bus)"));
       for (const v of modes)
@@ -2527,12 +2848,6 @@ function rendreInspecteur() {
         ligne[j] = champ.value;
         modifie();
       });
-      const ouvrir = el("button", { type: "button", title: "Ouvrir le modele dans l'onglet Blocs" }, "editer");
-      ouvrir.addEventListener("click", () => {
-        B.modele = ligne[j];
-        activerOnglet("blocs");
-      });
-      lab.append(" ", ouvrir);
     } else if (col === "Type" && table === "T_Loads") {
       champ = el("select", {});
       for (const v of ["P", "I"])
@@ -2555,6 +2870,8 @@ function rendreInspecteur() {
     n.append(lab, champ);
   });
   if (table === "T_LinesDC") n.append(...champsTopologieDC(ligne));
+  if (table === "T_Blocs" && (modeleBranche(ligne[2]) || modeleConvertisseur(ligne[2])))
+    n.append(...champBusTo(ligne));
 
   // le statisme Vdc-P d'une station en mode droop : sur sa ligne de T_VSCs
   // comme sur son convertisseur
@@ -2572,14 +2889,16 @@ function rendreInspecteur() {
     n.append(blocDynamiques(cle, table, index, bus));
     n.append(blocParametres(cle, bus, table));
   }
-  if (classesModele(table, ligne).length)
+  // un element dynamique : celui d'une table native, ou celui d'un modele
+  // (T_Blocs, que classesModele ne connait pas)
+  const dynamique = classesModele(table, ligne).length > 0 || table === "T_Blocs";
+  if (dynamique)
     n.append(el("button", { class: "btn-fiche", title: "ou double-clic sur l'element du schema",
-      onclick: () => ouvrirFiche(table, index) }, "Fiche : schemas et equations"));
-  if (typeof TABLES_EN_BLOCS !== "undefined" && TABLES_EN_BLOCS.test(table)) {
-    const sortie = el("div", {});
-    n.append(el("div", { class: "bloc-en-blocs" }, ...boutonsEnBlocs(table, index, sortie)), sortie);
-  }
-  if (typeof sectionEquations === "function" && TABLES_EQUATIONS.test(table)) n.append(sectionEquations(table, index, "inspecteur"));
+      onclick: () => ouvrirFiche(table, index) }, "Fiche : equations et parametres"));
+  if (dynamique && typeof sectionEquations === "function") n.append(sectionEquations(table, index, "inspecteur"));
+  // les parametres de l'element, modifiables : ceux d'une machine ou d'un
+  // convertisseur sont deja dans « Parametres » (reglages de famille)
+  if (dynamique && !cle && typeof sectionParametresDifferee === "function") n.append(sectionParametresDifferee(table, index));
   for (const c of classesModele(table, ligne)) n.append(blocEquations(c));
 }
 
@@ -2634,7 +2953,7 @@ function blocCommande(table, index) {
   d.append(el("summary", {}, "Commande : ce que tient le convertisseur"));
   const { vsc, cDC, cAC } = commandeActuelle(busAC);
   const conv = convertisseurDuBus(busAC);
-  const admis = vsc && conv ? (E.defauts.modes_vsc || {})[conv.famille] || [] : null;
+  const admis = vsc && conv ? modesConvertisseur(conv) : null;
 
   const choix = (titre, options, valeur, possible, ecrire, aide) => {
     const sel = el("select", { title: aide || "" });
@@ -2802,7 +3121,7 @@ function blocStatisme(vsc) {
   const ac = lignes("Y_DER").find((r) => +r[0] === busAC);
   const dc = lignes("T_BusDC").find((r) => +r[0] === busDC);
   const conv = convertisseurDuBus(busAC);
-  const sn = conv ? +lignes(conv.table)[conv.index][2] : E.tables.Sb;
+  const sn = snConvertisseur(conv);
   E.tables.PARAMS_PAR_BUS = E.tables.PARAMS_PAR_BUS || {};
   const reg = () => (E.tables.PARAMS_PAR_BUS[busAC] = E.tables.PARAMS_PAR_BUS[busAC] || {});
   const d = el("details", { open: "", class: "bloc-statisme" });
@@ -2827,10 +3146,9 @@ function blocStatisme(vsc) {
     "consigne de tension continue (V_pu du noeud continu)");
   d.append(caracteristiqueStatisme(busAC, busDC, sn));
   d.append(el("p", { class: "doux" },
-    (courant
-      ? "Idc = P_ref/Vdc_ref + (Sn/k).(Vdc - Vdc_ref), soit P = Vdc.Idc : la station injecte davantage quand la tension continue monte. "
-      : "P = P_ref + (Sn/k).(Vdc - Vdc_ref) : la station injecte davantage quand la tension continue monte. ") +
-    "Le balayage des statismes est dans l'onglet Limites et impedances."));
+    courant
+      ? "Idc = P_ref/Vdc_ref + (Sn/k).(Vdc - Vdc_ref), soit P = Vdc.Idc : la station injecte davantage quand la tension continue monte."
+      : "P = P_ref + (Sn/k).(Vdc - Vdc_ref) : la station injecte davantage quand la tension continue monte."));
   return d;
 }
 
@@ -3068,9 +3386,11 @@ function blocDynamiques(cle, table, index, bus) {
  *  boucles et, pour une machine, sa fiche constructeur sont dans le meme bloc. */
 function blocParametres(cle, bus, table) {
   const d = el("details", { class: "avance" }, el("summary", {}, "Parametres"));
-  const eff = reglagesEffectifs(cle, bus, table);
+  // les valeurs propres a l'element (fiche) l'emportent sur les reglages
+  const surcharges = (E.tables.PARAMS_PAR_ELEMENT || {})[`${cle}${bus}`] || {};
+  const eff = Object.assign(reglagesEffectifs(cle, bus, table), surcharges);
   const defaut = defautsReglages(cle, bus, table);
-  const propres = (E.tables.PARAMS_PAR_BUS || {})[String(bus)] || {};
+  const propres = Object.assign({}, (E.tables.PARAMS_PAR_BUS || {})[String(bus)] || {}, surcharges);
   const grille = el("div", { class: "grille-fiche" });
   const boucle = (k) => /^(tau|zeta)_/.test(k) && cle !== "SM";
   for (const k of Object.keys(defaut)) {
@@ -3086,15 +3406,18 @@ function blocParametres(cle, bus, table) {
     grille.append(el("label", { title: `defaut : ${defaut[k]}` }, k), inp);
   }
   d.append(grille);
-  const raz = el("button", {}, "Revenir aux valeurs par defaut");
+  const raz = el("button", { "data-action": "parametres-defaut" }, "Charger les parametres par defaut");
   raz.addEventListener("click", () => {
     const pb = E.tables.PARAMS_PAR_BUS || {};
-    // les dynamiques, le modele de station et la ligne d'arbre ne sont pas des parametres
+    // les dynamiques, le modele de station, la loi, la commande et la ligne
+    // d'arbre ne sont pas des parametres : ils restent
     const propre = pb[String(bus)] || {};
     const garde = {};
-    for (const k of ["dynamiques", "modele", "arbre"]) if (propre[k] !== undefined) garde[k] = propre[k];
+    for (const k of Object.keys(propre)) if (CLES_NON_PARAMETRES.includes(k) || typeof propre[k] !== "number") garde[k] = propre[k];
     if (Object.keys(garde).length) pb[String(bus)] = garde;
     else delete pb[String(bus)];
+    const pe = E.tables.PARAMS_PAR_ELEMENT || {};
+    delete pe[`${cle}${bus}`];
     modifie();
   });
   d.append(raz, el("p", { class: "doux", style: "font-size:12px" },
@@ -3104,9 +3427,31 @@ function blocParametres(cle, bus, table) {
   return d;
 }
 
+/** Les cles de PARAMS_PAR_BUS qui ne sont pas des parametres (comme
+ *  g2egrid_api.analyse.fiche.CLES_NON_PARAMETRES). */
+const CLES_NON_PARAMETRES = ["dynamiques", "modele", "loi", "arbre", "statisme_qv", "kdroop"];
+/** Les gains qu'une boucle deduit de son temps de reponse (tau_X, zeta_X). */
+const GAINS_DE_BOUCLE = {
+  CL: ["KpCL", "KiCL"], VL: ["KpVL", "KiVL", "Kpdc", "Kidc"], PLL: ["Kppll", "Kipll"], PL: ["Kpp", "Kip"],
+  QL: ["Kpq", "Kiq"], DC: ["Kpdc", "Kidc"], Z: ["KpZ", "KiZ"], W: ["KpW", "KiW"],
+};
+
 function ecrireParBus(bus, valeurs) {
   const pb = (E.tables.PARAMS_PAR_BUS = E.tables.PARAMS_PAR_BUS || {});
   pb[String(bus)] = Object.assign({}, pb[String(bus)] || {}, valeurs);
+  // un reglage de bus ecrit apres une valeur propre a l'element (fiche) la
+  // remplace : sans cela, la valeur propre continuerait de l'emporter
+  const pe = E.tables.PARAMS_PAR_ELEMENT || {};
+  for (const fam of ["SM", "GFM", "GFL"]) {
+    const propres = pe[`${fam}${bus}`];
+    if (!propres) continue;
+    for (const k of Object.keys(valeurs)) {
+      delete propres[k];
+      const m = /^(?:tau|zeta)_(\w+)$/.exec(k);
+      if (m) for (const g of GAINS_DE_BOUCLE[m[1]] || []) delete propres[g];
+    }
+    if (!Object.keys(propres).length) delete pe[`${fam}${bus}`];
+  }
   modifie();
 }
 
@@ -3531,71 +3876,363 @@ function rendreScc() {
   n.append(t);
 }
 
-// --- le point de fonctionnement ----------------------------------------
-// Une ligne par bus qui porte de la production, de la charge, ou un role
-// (slack, PV). Tout s'ecrit dans Y_DER : c'est LA table du point de
-// fonctionnement, celle que lisent le load flow, les notebooks et le MATLAB.
-const TYPES_BUS = { 1: "slack", 2: "PV", 3: "PQ" };
+// --- le point de fonctionnement de chaque equipement ----------------------
+// Ce qui FIXE un equipement au load flow, et ou chaque grandeur s'ecrit. La
+// meme description sert a la fiche (double-clic sur l'equipement) et au
+// recapitulatif de l'onglet Point de fonctionnement : les deux ecrivent dans
+// les memes cellules, celles que lisent le load flow, les notebooks et le
+// MATLAB. Une source tient ce que dit le type de son bus (Y_DER : slack, PV,
+// PQ) ; une charge R-L, sa puissance (Pl, Ql de son bus : sa classe en tire
+// R et L a la tension du load flow) ; une charge speciale, celle de sa ligne
+// de T_Loads ; un modele de charge (T_Blocs), ses parametres de puissance ;
+// cote continu, la consigne du noeud (T_BusDC) ou la puissance d'un DC/DC ou
+// d'une charge.
+const TABLES_SOURCES = ["T_SMs", "T_GFM1s", "T_GFM2s", "T_GFM3s", "T_GFM4s", "T_GFL1s", "T_GFL2s", "T_IBs"];
+const TYPES_BUS_DC = { 1: "reference Vdc", 2: "P impose" };
 
+/** Ecrit ``v`` dans la cellule ``table[i][j]`` (annulable). */
+function ecrireCellule(table, i, j, v) {
+  if (!Number.isFinite(v)) return false;
+  const r = [...lignes(table)[i]];
+  r[j] = v;
+  lignes(table)[i] = r;
+  modifie();
+  return true;
+}
+
+/** Les champs d'un bus alternatif qui porte une source : son type, puis ce
+ *  que ce type tient (un slack V et l'angle, un PV V et P, un PQ P et Q). */
+function champsBusSource(iy) {
+  const r = lignes("Y_DER")[iy];
+  const ty = +r[1];
+  const cellule = (j, echelle) => (x) => ecrireCellule("Y_DER", iy, j, x * echelle);
+  return [
+    { cle: "type", libelle: "type du bus", choix: E.defauts.types_bus, valeur: String(ty), actif: true,
+      ecrire: (v) => ecrireCellule("Y_DER", iy, 1, +v) },
+    { cle: "V", libelle: "tension de consigne", unite: "pu", valeur: +r[3], actif: ty !== 3,
+      pourquoi: "un bus PQ ne tient pas sa tension : le load flow la calcule", ecrire: cellule(3, 1) },
+    { cle: "theta", libelle: "angle de reference", unite: "deg", valeur: (+r[4] * 180) / Math.PI, actif: ty === 1,
+      pourquoi: "seul le slack fixe l'angle", ecrire: cellule(4, Math.PI / 180) },
+    { cle: "P", libelle: "puissance active produite", unite: "MW", valeur: +r[5] / 1e6, actif: ty !== 1,
+      pourquoi: "le slack produit ce que le reseau demande", ecrire: cellule(5, 1e6) },
+    { cle: "Q", libelle: "puissance reactive produite", unite: "Mvar", valeur: +r[6] / 1e6, actif: ty === 3,
+      pourquoi: "un bus slack ou PV produit le reactif qui tient sa tension", ecrire: cellule(6, 1e6) },
+  ];
+}
+
+/** Les champs d'un noeud continu : sa consigne (reference de tension ou
+ *  puissance injectee). */
+function champsBusDC(i) {
+  const r = lignes("T_BusDC")[i];
+  const ty = +r[1];
+  const cellule = (j, echelle) => (x) => ecrireCellule("T_BusDC", i, j, x * echelle);
+  return [
+    { cle: "type", libelle: "type du noeud continu", choix: TYPES_BUS_DC, valeur: String(ty), actif: true,
+      ecrire: (v) => ecrireCellule("T_BusDC", i, 1, +v) },
+    { cle: "V", libelle: "tension continue de consigne", unite: "pu", valeur: +r[3], actif: ty === 1,
+      pourquoi: "un noeud a P impose ne tient pas sa tension", ecrire: cellule(3, 1) },
+    { cle: "P", libelle: "puissance injectee", unite: "MW", valeur: +r[4] / 1e6, actif: ty === 2,
+      pourquoi: "la reference de tension injecte ce que l'ile continue demande", ecrire: cellule(4, 1e6) },
+  ];
+}
+
+/** Une puissance consommee (P, Q) ecrite dans deux cellules d'une ligne. */
+function champsConsommation(table, i, jP, jQ, verifierQ = null) {
+  const r = lignes(table)[i];
+  const champs = [
+    { cle: "P", libelle: "puissance active consommee", unite: "MW", valeur: +r[jP] / 1e6, actif: true,
+      ecrire: (x) => ecrireCellule(table, i, jP, x * 1e6) },
+  ];
+  if (jQ !== null)
+    champs.push({
+      cle: "Q", libelle: "puissance reactive consommee", unite: "Mvar", valeur: +r[jQ] / 1e6, actif: true,
+      ecrire: (x) => {
+        const msg = verifierQ ? verifierQ(x) : null;
+        if (msg) {
+          etat(msg, true);
+          return false;
+        }
+        return ecrireCellule(table, i, jQ, x * 1e6);
+      },
+    });
+  return champs;
+}
+
+/** Le parametre qu'une consommation de modele de charge designe, et son
+ *  echelle en W (ou var) : ``P0`` en pu de la base du reseau (echelle Sb),
+ *  ``kS*P0`` en pu de l'equipement (echelle Sn, kS = Sn/Sb). Une autre
+ *  expression ne se regle pas ici (null) : ses parametres, dans la fiche. */
+function parametreConsommation(expr, m, ligne) {
+  const s = String(expr ?? "").replace(/\s+/g, "");
+  const params = m.parametres || {};
+  let mt = /^([A-Za-z_]\w*)$/.exec(s);
+  if (mt && mt[1] in params) return { param: mt[1], echelle: E.tables.Sb };
+  mt = /^kS\*([A-Za-z_]\w*)$/.exec(s) || /^([A-Za-z_]\w*)\*kS$/.exec(s);
+  if (mt && mt[1] in params) return { param: mt[1], echelle: +ligne[3] > 0 ? +ligne[3] : E.tables.Sb };
+  return null;
+}
+
+/** Les parametres de puissance d'un modele de charge (T_Blocs) : ceux que
+ *  nomme son ``load_flow`` (``P0`` en pu du reseau, ou ``kS*P0`` en pu de
+ *  l'equipement), montres en MW et Mvar ; ils s'ecrivent dans
+ *  PARAMS_PAR_ELEMENT, comme dans sa fiche. */
+function champsChargeModele(i) {
+  const r = lignes("T_Blocs")[i];
+  const m = modelesReseau()[r[2]] || {};
+  const lf = m.load_flow && typeof m.load_flow === "object" ? m.load_flow : {};
+  const nomEl = `Blocs${r[0]}_${r[1]}`;
+  const propres = (E.tables.PARAMS_PAR_ELEMENT || {})[nomEl] || {};
+  const out = [];
+  for (const [cle, libelle, unite] of [["P", "puissance active consommee", "MW"], ["Q", "puissance reactive consommee", "Mvar"]]) {
+    const cible = parametreConsommation(lf[cle], m, r);
+    if (!cible) continue;
+    const { param, echelle } = cible;
+    const pu = propres[param] ?? (m.parametres || {})[param] ?? 0;
+    out.push({
+      cle, libelle: `${libelle} (${param})`, unite, valeur: (+pu * echelle) / 1e6, actif: true,
+      ecrire: (x) => {
+        if (!Number.isFinite(x)) return false;
+        const pe = (E.tables.PARAMS_PAR_ELEMENT = E.tables.PARAMS_PAR_ELEMENT || {});
+        pe[nomEl] = Object.assign({}, pe[nomEl] || {}, { [param]: (x * 1e6) / echelle });
+        modifie();
+        return true;
+      },
+    });
+  }
+  return out;
+}
+
+/** Le comportement PAR DEFAUT de la classe ``classe`` au load flow : la cle
+ *  ``load_flow`` de son fichier (``equipements/<classe>.json``) -- slack pour
+ *  une machine synchrone ou un bus infini, PV pour un formeur, PQ pour un
+ *  suiveur, charge... Il se change dans le point de fonctionnement. */
+function comportementClasse(classe) {
+  return ((E.defauts && E.defauts.comportements) || {})[classe] || null;
+}
+
+/** Le type de bus (1 slack, 2 PV, 3 PQ) d'un comportement par defaut ; un
+ *  convertisseur a port continu forme (PV) ou suit (PQ) selon sa famille. */
+function typeParDefaut(comportement, formeur) {
+  if (comportement === "slack") return 1;
+  if (comportement === "PV") return 2;
+  if (comportement === "PQ") return 3;
+  if (comportement === "convertisseur") return formeur ? 2 : 3;
+  return null;
+}
+
+/** Le comportement par defaut d'une source (ligne ``r`` de ``table``) :
+ *  ``{comportement, type, source}`` -- ``source`` dit qui le donne (le
+ *  fichier de sa classe, ou son modele). ``null`` s'il n'en dit rien. */
+function defautSource(table, r) {
+  if (table === "T_Blocs") {
+    const c = comportementModele(r[2]);
+    const t = typeParDefaut(c, modeleFormeur(r[2]));
+    return t ? { comportement: c, type: t, source: `modele ${r[2]}` } : null;
+  }
+  const classe = classesModele(table, r)[0];
+  const c = comportementClasse(classe);
+  const t = typeParDefaut(c, /^T_GFM/.test(table));
+  return t ? { comportement: c, type: t, source: `equipements/${classe}.json` } : null;
+}
+
+/** Remet le bus de la source ``p`` (``champsPoint``) au type que son fichier
+ *  lui donne par defaut. Un slack est unique dans son ile : celui qui le
+ *  tenait devient un noeud PV. */
+function appliquerComportementDefaut(p) {
+  const t = p.defaut && p.defaut.type;
+  const r = lignes("Y_DER").find((x) => +x[0] === +p.bus);
+  if (!t || !r) return false;
+  const cedes = [];
+  if (t === 1)
+    for (const x of ileDuBus(+p.bus)) {
+      const y = lignes("Y_DER").find((z) => +z[0] === x);
+      if (x !== +p.bus && y && +y[1] === 1) {
+        y[1] = 2;
+        cedes.push(x);
+      }
+    }
+  r[1] = t;
+  modifie();
+  etat(`bus ${p.bus} : ${p.defaut.comportement}, le comportement par defaut de l'equipement` +
+    (cedes.length ? ` ; le bus ${cedes.join(", ")} devient un noeud PV` : ""));
+  return true;
+}
+
+/** Le POINT DE FONCTIONNEMENT de ``table[index]`` : ``{role, bus, champs,
+ *  note}``, ou ``null`` pour ce qui n'en a pas (une branche, un shunt). Un
+ *  champ : ``{cle, libelle, unite?, valeur, actif, pourquoi?, choix?,
+ *  ecrire(x)}`` -- ``valeur`` dans l'unite affichee, ``ecrire`` la range dans
+ *  les tables (et rend faux si elle la refuse). */
+function champsPoint(table, index) {
+  const r = lignes(table)[index];
+  if (!r) return null;
+  const iyDe = (bus) => lignes("Y_DER").findIndex((x) => +x[0] === +bus);
+  const idcDe = (bus) => lignes("T_BusDC").findIndex((x) => +x[0] === +bus);
+  if (TABLES_SOURCES.includes(table)) {
+    const iy = iyDe(r[1]);
+    if (iy < 0) return null;
+    const vsc = lignes("T_VSCs").find((x) => +x[1] === +r[1]);
+    return {
+      role: "source", bus: +r[1], champs: champsBusSource(iy), defaut: defautSource(table, r),
+      note: vsc ? `cote continu : mode ${vsc[3]} (Commande, dans les proprietes)` : "",
+    };
+  }
+  if (table === "Y_DER") {
+    if (!(+r[7] || +r[8])) return null;
+    const verifierQ = (q) =>
+      q > 0 ? null : "une charge R-L demande Q > 0 (sa reactance vaut V^2.Q/|S|^2) : poser un condensateur (Shunt) ou une charge speciale (P ou I)";
+    return {
+      role: "charge R-L", bus: +r[0], champs: champsConsommation("Y_DER", index, 7, 8, verifierQ),
+      note: "R et L se calculent au point du load flow : R + jX = |V|^2/conj(P + jQ)",
+    };
+  }
+  if (table === "T_Loads")
+    return { role: `charge ${r[4]}`, bus: +r[1], champs: champsConsommation("T_Loads", index, 2, 3), note: "" };
+  if (table === "T_Blocs") {
+    const nom = r[2];
+    if (modeleBranche(nom)) return null;
+    if (modeleCharge(nom)) return { role: "charge (modele)", bus: +r[1], champs: champsChargeModele(index), note: "" };
+    if (modeleContinuSeul(nom)) {
+      const i = idcDe(r[1]);
+      return i < 0 ? null : { role: `continu (${comportementModele(nom)})`, bus: +r[1], continu: true, champs: champsBusDC(i), note: "" };
+    }
+    const iy = iyDe(r[1]);
+    return iy < 0 ? null : { role: "source", bus: +r[1], champs: champsBusSource(iy), defaut: defautSource(table, r), note: "" };
+  }
+  if (table === "T_BusDC") return { role: "noeud continu", bus: +r[0], continu: true, champs: champsBusDC(index), note: "" };
+  if (table === "T_DCDC")
+    return {
+      role: `DC/DC ${r[3]}`, bus: +r[1], continu: true, note: "",
+      champs: [{ cle: "P", libelle: "puissance injectee", unite: "MW", valeur: +r[4] / 1e6, actif: true,
+        ecrire: (x) => ecrireCellule("T_DCDC", index, 4, x * 1e6) }],
+    };
+  if (table === "T_LoadsDC")
+    return {
+      role: `charge continue ${r[3]}`, bus: +r[1], continu: true, note: "",
+      champs: [{ cle: "P", libelle: "puissance consommee", unite: "MW", valeur: +r[2] / 1e6, actif: String(r[3]).toUpperCase() !== "R",
+        pourquoi: "une charge resistive consomme v^2/R", ecrire: (x) => ecrireCellule("T_LoadsDC", index, 2, x * 1e6) }],
+    };
+  return null;
+}
+
+// --- le recapitulatif de l'onglet Point de fonctionnement -----------------
+// L'onglet RECAPITULE ce que l'onglet Reseau a fixe : une ligne par
+// equipement -- sources, charges, cote continu --, avec ses consignes (les
+// memes cellules que sa fiche, au double-clic : les modifier ici ou la, c'est
+// la meme chose) et, une fois le load flow calcule, ce qu'il en donne. Il se
+// calcule a l'ouverture de l'onglet, et le bouton le relance.
 // une puissance de 1e-13 MW est le residu d'arrondi du load flow, pas une
 // valeur : l'afficher en notation scientifique fait croire a un transit
 const net0 = (v) => (Math.abs(v) < 1e-6 ? 0 : v);
 
+/** Le nom d'un equipement, comme le serveur le nomme (fiche, equations). */
+function nomEquipementPoint(table, r) {
+  if (/^T_GF[ML]\ds$/.test(table)) return `${table.slice(2, 5)}${r[1]}`;
+  if (table === "T_SMs" || table === "T_IBs") return `${table.slice(2, 4)}${r[1]}`;
+  if (table === "Y_DER") return `Load${r[0]}`;
+  if (table === "T_Loads") return `Load${r[4]}${r[0]}_${r[1]}`;
+  if (table === "T_Blocs") return `Blocs${r[0]}_${r[1]}`;
+  if (table === "T_DCDC") return `DCDC${r[0]}_${r[1]}`;
+  if (table === "T_LoadsDC") return `LoadDC${r[0]}_${r[1]}`;
+  if (table === "T_BusDC") return `bus${r[0]}`;
+  return `${table}[${r[0]}]`;
+}
+
+/** Les lignes du recapitulatif : chaque equipement qui a un point de
+ *  fonctionnement, dans l'ordre des bus (l'alternatif, puis le continu). */
+function lignesRecapitulatif() {
+  const out = [];
+  const tables = [...TABLES_SOURCES, "T_Blocs", "Y_DER", "T_Loads", "T_BusDC", "T_DCDC", "T_LoadsDC"];
+  for (const table of tables)
+    lignes(table).forEach((r, index) => {
+      const point = champsPoint(table, index);
+      if (point) out.push({ table, index, nom: nomEquipementPoint(table, r), point });
+    });
+  const rang = (x) => [x.point.continu ? 1 : 0, x.point.bus, x.point.role === "source" ? 0 : 1];
+  return out.sort((a, b) => {
+    const ra = rang(a), rb = rang(b);
+    return ra[0] - rb[0] || ra[1] - rb[1] || ra[2] - rb[2];
+  });
+}
+
+/** Ce que le load flow donne a une ligne du recapitulatif : ``[|V|, angle,
+ *  P, Q]`` (pu, degres, MW, Mvar), ``null`` sans load flow. Une source : la
+ *  production de son bus (son injection nette, plus ses charges) ; une
+ *  charge : ce qu'elle demande, que le load flow tient ; le continu : la
+ *  tension de son noeud. */
+function resultatRecapitulatif(x) {
+  const d = E.res.lf;
+  if (!d) return null;
+  const Sb = E.tables.Sb;
+  if (x.point.continu) {
+    const b = (d.bus_dc || []).find((y) => +y.id === +x.point.bus);
+    return b ? [b.V, null, null, null] : null;
+  }
+  const b = d.bus.find((y) => +y.id === +x.point.bus);
+  if (!b) return null;
+  if (x.point.role !== "source") {
+    const c = Object.fromEntries(x.point.champs.map((c) => [c.cle, c.valeur]));
+    return [b.V, b.angle, c.P ?? null, c.Q ?? null];
+  }
+  let Ps = 0, Qs = 0;
+  for (const r of lignes("T_Loads"))
+    if (+r[1] === +x.point.bus) {
+      Ps += +r[2] / Sb;
+      Qs += +r[3] / Sb;
+    }
+  return [b.V, b.angle, net0(((b.P + b.Pl + Ps) * Sb) / 1e6), net0(((b.Q + b.Ql + Qs) * Sb) / 1e6)];
+}
+
 function rendrePoint() {
   const n = $("#table-point");
-  if (!n || !E.tables) return;
+  if (!n || !E.tables || !E.defauts) return;
   n.textContent = "";
-  const lignesPoint = lignes("Y_DER")
-    .map((r, i) => ({ r, i, eq: equipementsDuBus(+r[0]).filter((e) => !["T_Loads", "T_Shunts"].includes(e.table)) }))
-    .filter(({ r, eq }) => eq.length || +r[7] || +r[8] || +r[1] !== 3);
-  const lf = E.res.lf ? Object.fromEntries(E.res.lf.bus.map((b) => [b.id, b])) : {};
-
-  const t = el("table");
-  const th = el("tr");
-  ["bus", "equipement", "type", "V consigne [pu]", "P prod. [MW]", "Q prod. [Mvar]",
-   "P charge [MW]", "Q charge [Mvar]", "|V| [pu]", "angle [deg]", "Q prod. calc. [Mvar]"]
-    .forEach((x) => th.append(el("th", {}, x)));
-  t.append(el("thead", {}, th));
-  const tb = el("tbody");
-  const Sb = E.tables.Sb;
-  for (const { r, i, eq } of lignesPoint) {
-    const tr = el("tr");
-    tr.append(el("td", {}, String(r[0])));
-    tr.append(el("td", { class: "mono" }, eq.map((e) => `${e.famille}${lignes(e.table)[e.index][0]}`).join(", ")));
-    const typ = el("select", {});
-    for (const [v, nom] of Object.entries(TYPES_BUS)) typ.append(el("option", { value: v, selected: +r[1] === +v ? "" : null }, nom));
-    typ.addEventListener("change", () => ecrireY(i, 1, +typ.value));
-    tr.append(el("td", {}, typ));
-    // chaque consigne n'a de sens que pour certains types : on grise les autres
-    const champ = (j, echelle, actif) => {
-      const c = el("input", { type: "number", step: "any", value: +(r[j] / echelle).toFixed(6), style: "width:88px" });
-      if (!actif) c.setAttribute("disabled", "");
-      c.addEventListener("change", () => ecrireY(i, j, parseFloat(c.value) * echelle));
-      return el("td", {}, c);
-    };
-    const ty = +r[1];
-    tr.append(champ(3, 1, ty !== 3));
-    tr.append(champ(5, 1e6, ty !== 1 && eq.length > 0));
-    tr.append(champ(6, 1e6, ty === 3 && eq.length > 0));
-    tr.append(champ(7, 1e6, true));
-    tr.append(champ(8, 1e6, true));
-    const x = lf[+r[0]];
-    tr.append(el("td", { class: "chiffre" }, x ? fmt(x.V, 4) : "--"));
-    tr.append(el("td", { class: "chiffre" }, x ? fmt(x.angle, 3) : "--"));
-    tr.append(el("td", { class: "chiffre" }, x ? fmt(net0((x.Q + x.Ql) * Sb / 1e6), 2) : "--"));
-    tb.append(tr);
+  const recap = lignesRecapitulatif();
+  if (!recap.length) {
+    n.append(el("p", { class: "doux" }, "Aucun equipement : poser des sources et des charges dans l'onglet Reseau."));
+  } else {
+    const t = el("table", { class: "recap-point" });
+    const th = el("tr");
+    ["equipement", "bus", "role", "type", "V consigne [pu]", "angle consigne [deg]", "P consigne [MW]",
+      "Q consigne [Mvar]", "|V| [pu]", "angle [deg]", "P calc. [MW]", "Q calc. [Mvar]"]
+      .forEach((x) => th.append(el("th", {}, x)));
+    t.append(el("thead", {}, th));
+    const tb = el("tbody");
+    for (const x of recap) {
+      const tr = el("tr", { "data-point-table": x.table, "data-point-index": x.index, "data-point-nom": x.nom });
+      const lien = el("a", { href: "#", class: "mono", title: "Ouvrir sa fiche (equations, parametres, point de fonctionnement)" }, x.nom);
+      lien.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ouvrirFiche(x.table, x.index);
+      });
+      const def = x.point.defaut;
+      tr.append(el("td", {}, lien), el("td", {}, String(x.point.bus)),
+        el("td", { class: "doux", "data-defaut": def ? def.comportement : "" },
+          def ? `${x.point.role} (defaut : ${def.comportement})` : x.point.role));
+      const parCle = Object.fromEntries(x.point.champs.map((c) => [c.cle, c]));
+      for (const cle of ["type", "V", "theta", "P", "Q"]) {
+        const c = parCle[cle];
+        tr.append(el("td", {}, c ? champPoint(c, { largeur: 84 }) : ""));
+      }
+      const res = resultatRecapitulatif(x);
+      const chiffres = res ? [[res[0], 4], [res[1], 3], [res[2], 2], [res[3], 2]] : [[null], [null], [null], [null]];
+      for (const [v, k] of chiffres) tr.append(el("td", { class: "chiffre" }, v === null || v === undefined ? "--" : fmt(v, k)));
+      tb.append(tr);
+    }
+    t.append(tb);
+    n.append(t);
   }
-  t.append(tb);
-  n.append(t);
 
-  // le choix du slack : parmi les bus qui portent une unite
+  // le choix du slack : parmi les bus qui portent une source
   const sel = $("#slack-choisi");
   const garde = sel.value;
   sel.textContent = "";
-  for (const { r, eq } of lignesPoint) {
-    if (!eq.length) continue;
-    sel.append(el("option", { value: r[0], selected: +r[1] === 1 ? "" : null },
-      `${eq.map((e) => `${e.famille}${lignes(e.table)[e.index][0]}`).join(", ")} (bus ${r[0]})`));
+  const vus = new Set();
+  for (const x of recap) {
+    if (x.point.role !== "source" || vus.has(x.point.bus)) continue;
+    vus.add(x.point.bus);
+    const ty = (lignes("Y_DER").find((r) => +r[0] === +x.point.bus) || [])[1];
+    sel.append(el("option", { value: x.point.bus, selected: +ty === 1 ? "" : null }, `${x.nom} (bus ${x.point.bus})`));
   }
   if (garde && [...sel.options].some((o) => o.value === garde)) sel.value = garde;
   $("#btn-un-slack").disabled = !!E.reseau;
@@ -3604,12 +4241,33 @@ function rendrePoint() {
     : "";
 }
 
-function ecrireY(i, j, v) {
-  if (Number.isNaN(v)) return;
-  const r = [...lignes("Y_DER")[i]];
-  r[j] = v;
-  lignes("Y_DER")[i] = r;
-  modifie();
+/** Le champ d'une grandeur du point de fonctionnement (``champsPoint``), dans
+ *  la fiche comme dans le recapitulatif. Une valeur refusee (``ecrire`` rend
+ *  faux) remet le champ a sa valeur ; ``apres`` suit une ecriture acceptee. */
+function champPoint(c, { largeur = null, apres = null } = {}) {
+  const fin = (ok, remettre) => {
+    if (ok === false) remettre();
+    else if (apres) apres();
+  };
+  if (c.choix) {
+    const s = el("select", { "data-champ": c.cle, "aria-label": c.libelle, disabled: c.actif ? null : "" });
+    for (const [v, nom] of Object.entries(c.choix))
+      s.append(el("option", { value: v, selected: String(c.valeur) === String(v) ? "" : null }, nom));
+    s.addEventListener("change", () => fin(c.ecrire(s.value), () => (s.value = String(c.valeur))));
+    return s;
+  }
+  const i = el("input", {
+    type: "number", step: "any", class: "mono", "data-champ": c.cle, "aria-label": c.libelle,
+    value: String(+(+c.valeur).toPrecision(10)), disabled: c.actif ? null : "",
+    title: c.actif ? c.libelle : c.pourquoi || "", style: largeur ? `width:${largeur}px` : null,
+  });
+  i.addEventListener("change", () => {
+    const x = parseFloat(i.value);
+    const remettre = () => (i.value = String(+(+c.valeur).toPrecision(10)));
+    if (!Number.isFinite(x)) remettre();
+    else fin(c.ecrire(x), remettre);
+  });
+  return i;
 }
 
 async function unSlackToutPQ() {
@@ -4266,25 +4924,27 @@ async function chargerSignaux() {
     d.entrees.find((s) => s.includes(".")) ||
     d.entrees[0];
   e.value = d.entrees.includes(garde) && garde ? garde : consigne;
-  const x = $("#etats");
-  x.textContent = "";
-  for (const s of d.etats) x.append(el("option", { value: s }, s));
-  // une preselection utile : les vitesses de rotor, sinon les premiers etats
-  const pref = d.etats.filter((s) => s.endsWith(".Dwr") || s.endsWith(".w") || s.endsWith(".pm")).slice(0, 3);
-  for (const o of x.options) o.selected = pref.length ? pref.includes(o.value) : o.index < 2;
-
-  // Les mesures sont ce qu'on compare a un enregistrement : un module de
-  // tension, une frequence, un transit. On en preselectionne une paire
-  // parlante -- la frequence filtree d'un bus et sa tension -- plutot que
-  // rien, pour que le premier clic sur Simuler montre deja quelque chose.
-  const q = $("#mesures");
-  const gardeQ = Array.from(q.selectedOptions).map((o) => o.value);
-  q.textContent = "";
-  for (const s2 of d.mesures || []) q.append(el("option", { value: s2 }, s2));
-  const prefQ = gardeQ.length
-    ? gardeQ
-    : [(d.mesures || []).find((s2) => s2.startsWith("fm_")), (d.mesures || []).find((s2) => s2.startsWith("V_"))].filter(Boolean);
-  for (const o of q.options) o.selected = prefQ.includes(o.value);
+  // les variables affichables : les consignes et les mesures, choisies dans
+  // la colonne de droite et rangees par graphe
+  if (!TP.initialise) {
+    // un premier choix parlant : la frequence filtree et la tension d'un
+    // bus, la consigne perturbee
+    const fm = (d.mesures || []).find((s2) => s2.startsWith("fm_"));
+    const V = (d.mesures || []).find((s2) => s2.startsWith("V_"));
+    TP.graphes = [
+      { id: 1, vars: [fm].filter(Boolean) },
+      { id: 2, vars: [V].filter(Boolean) },
+      { id: 3, vars: [e.value].filter(Boolean) },
+    ];
+    TP.prochain = 4;
+    TP.actif = 1;
+    TP.initialise = true;
+  } else {
+    const connues = new Set([...(d.mesures || []), ...d.entrees]);
+    for (const g of TP.graphes) g.vars = g.vars.filter((v) => connues.has(v));
+  }
+  rendreVariablesTemporel();
+  rendreGraphesTemporel();
 
   rendreScenario();
 }
@@ -4401,11 +5061,6 @@ function rendreFrise() {
     });
     svg.append(g);
   });
-  // le curseur du rejeu
-  if (E._rejeuT !== undefined && E._rejeuT !== null) {
-    const x = X(E._rejeuT);
-    svg.append(el("line", { x1: x, y1: 4, x2: x, y2: 70, stroke: "#1c2330", "stroke-width": 1.5, "stroke-dasharray": "3 2" }));
-  }
 }
 
 function initFrise() {
@@ -4450,77 +5105,6 @@ function initFrise() {
   });
 }
 
-// --- rejeu sur le schema --------------------------------------------------
-function couleurTension(V) {
-  if (V === null || V === undefined || !Number.isFinite(V)) return "#c9ced6";
-  const t = Math.min(1, Math.max(0, (V - 0.9) / 0.2)); // 0,9 -> 1,1 pu
-  const r = Math.round(30 + 200 * (1 - t)), g = Math.round(90 + 60 * (1 - Math.abs(t - 0.5) * 2)), b = Math.round(40 + 190 * t);
-  return `rgb(${r},${g},${b})`;
-}
-
-function preparerRejeu() {
-  const d = E.res.temporel;
-  const V = Object.keys((d && d.mesures) || {}).filter((k) => k.startsWith("V_bus"));
-  $("#rangee-rejeu").hidden = !V.length;
-  if (!V.length) return;
-  const curseur = $("#rejeu-t");
-  curseur.max = d.t.length - 1;
-  curseur.value = 0;
-  arreterRejeu();
-  rendreRejeu(0);
-}
-
-function rendreRejeu(i) {
-  const d = E.res.temporel;
-  if (!d) return;
-  const t = d.t[i];
-  E._rejeuT = t;
-  $("#rejeu-titre").textContent = `t = ${fmt(t, 4)} s`;
-  const V = (b) => {
-    const s = d.mesures["V_bus" + b];
-    return s ? s[i] : null;
-  };
-  const dessin = () =>
-    dessinerSchema($("#schema-rejeu"), {
-      couleurBus: (b) => couleurTension(V(b)),
-      etiquette: (b) => (V(b) !== null && V(b) !== undefined ? fmt(V(b), 3) : ""),
-    });
-  if (E.reseau && E.plat) avecSource(E.plat, dessin);
-  else dessin();
-  const passes = (d.scenario || []).filter((e) => (e.instant || 0) <= t);
-  $("#rejeu-evts").textContent = passes.length
-    ? "evenements passes : " + passes.map((e) => `${fmt(e.instant, 3)} s ${e.genre.replaceAll("_", " ")} ${GENRES_MANOEUVRE.includes(e.genre) ? e.cible : e.entree}`).join(" ; ")
-    : "";
-  rendreFrise();
-}
-
-function arreterRejeu() {
-  if (E._rejeuAnim) cancelAnimationFrame(E._rejeuAnim);
-  E._rejeuAnim = null;
-  const b = $("#btn-rejeu");
-  if (b) b.textContent = "Lecture";
-}
-
-function basculerRejeu() {
-  if (E._rejeuAnim) return arreterRejeu();
-  const d = E.res.temporel;
-  if (!d) return;
-  const curseur = $("#rejeu-t");
-  const n = d.t.length;
-  if (+curseur.value >= n - 1) curseur.value = 0;
-  const duree = (parseFloat($("#rejeu-duree").value) || 8) * 1000;
-  const i0 = +curseur.value, debut = performance.now();
-  $("#btn-rejeu").textContent = "Pause";
-  const pas = (maintenant) => {
-    const i = Math.min(n - 1, i0 + Math.floor(((maintenant - debut) / duree) * (n - 1)));
-    curseur.value = i;
-    rendreRejeu(i);
-    if (i >= n - 1) return arreterRejeu();
-    E._rejeuAnim = requestAnimationFrame(pas);
-  };
-  E._rejeuAnim = requestAnimationFrame(pas);
-}
-
 function ajouterEvenement() {
   const entrees = (E.res.signaux && E.res.signaux.entrees) || [];
   const dernier = E.scenario[E.scenario.length - 1];
@@ -4542,18 +5126,208 @@ function ajouterEvenement() {
   rendreScenario();
 }
 
+// --- les graphes de l'onglet Temporel ----------------------------------
+// TP.graphes : une liste de graphes, chacun avec ses variables (une consigne
+// -- une entree du modele -- ou une mesure physique). La colonne de droite
+// coche une variable dans le graphe ACTIF ; son menu la deplace d'un graphe a
+// l'autre. Les unites (pu ou SI) valent pour tout l'onglet : le serveur donne
+// le facteur de chaque grandeur (signaux.unites).
+const TP = { graphes: [{ id: 1, vars: [] }], actif: 1, prochain: 2, unites: "pu", initialise: false };
+
+function estConsigne(nom) {
+  return !!(E.res.signaux && E.res.signaux.entrees.includes(nom));
+}
+
+function variablesTracees() {
+  return [...new Set(TP.graphes.flatMap((g) => g.vars))];
+}
+
+function grapheDe(nom) {
+  const g = TP.graphes.find((x) => x.vars.includes(nom));
+  return g ? g.id : null;
+}
+
+function placerVariable(nom, idGraphe) {
+  for (const g of TP.graphes) g.vars = g.vars.filter((v) => v !== nom);
+  if (idGraphe !== null) {
+    const g = TP.graphes.find((x) => x.id === idGraphe) || TP.graphes[0];
+    g.vars.push(nom);
+  }
+  rendreVariablesTemporel();
+  rendreGraphesTemporel();
+}
+
+/** L'unite d'affichage et le facteur d'un signal, dans les unites choisies. */
+function uniteSignal(nom) {
+  const u = E.res.signaux && E.res.signaux.unites && E.res.signaux.unites[nom];
+  const c = u && u[TP.unites];
+  return c ? { unite: c[0], facteur: +c[1] || 1 } : { unite: "pu", facteur: 1 };
+}
+
+/** La colonne de droite : toutes les variables affichables, par groupe,
+ *  avec une case a cocher et le graphe ou elles sont tracees. */
+function rendreVariablesTemporel() {
+  const liste = $("#var-liste");
+  if (!liste) return;
+  const d = E.res.signaux;
+  liste.textContent = "";
+  if (!d) return;
+  const filtre = ($("#var-filtre").value || "").trim().toLowerCase();
+  const groupes = [
+    ["Consignes", d.entrees.filter((x) => x.includes("."))],
+    ["Mesures", d.mesures || []],
+  ];
+  for (const [titre, noms] of groupes) {
+    const vus = noms.filter((n) => !filtre || n.toLowerCase().includes(filtre));
+    const det = el("details", { class: "var-groupe", open: "", "data-groupe": titre },
+      el("summary", {}, `${titre} (${vus.length})`));
+    for (const nom of vus.slice(0, 400)) {
+      const g = grapheDe(nom);
+      const cb = el("input", { type: "checkbox", "data-variable": nom, checked: g !== null ? "" : null });
+      cb.addEventListener("change", () => placerVariable(nom, cb.checked ? TP.actif : null));
+      const ligne = el("label", { class: "var-ligne" + (g !== null ? " var-tracee" : ""), title: nom }, cb, " ",
+        el("span", { class: "mono" }, nom), el("span", { class: "doux" }, ` [${uniteSignal(nom).unite}]`));
+      if (g !== null && TP.graphes.length > 1) {
+        const sel = el("select", { class: "var-graphe", "data-graphe-de": nom, title: "Le graphe ou la variable est tracee" });
+        for (const x of TP.graphes) sel.append(el("option", { value: x.id, selected: x.id === g ? "" : null }, `graphe ${TP.graphes.indexOf(x) + 1}`));
+        sel.addEventListener("change", () => placerVariable(nom, +sel.value));
+        sel.addEventListener("click", (ev) => ev.preventDefault());
+        ligne.append(" ", sel);
+      }
+      det.append(ligne);
+    }
+    if (vus.length > 400) det.append(el("p", { class: "doux" }, `${vus.length - 400} de plus : affiner le filtre`));
+    liste.append(det);
+  }
+}
+
+/** Les graphes : chacun ses variables, une couleur par variable ; le modele
+ *  lineaire en trait plein, le non lineaire en tirets, une consigne en trait
+ *  fin. */
+function rendreGraphesTemporel() {
+  const n = $("#graphes-temporel");
+  if (!n) return;
+  n.textContent = "";
+  const d = E.res.temporel;
+  TP.graphes.forEach((g, k) => {
+    const carte = el("div", { class: "carte graphe-temporel" + (g.id === TP.actif ? " actif" : ""), "data-graphe": g.id });
+    carte.addEventListener("click", (ev) => {
+      if (ev.target.closest("button, select, input")) return;
+      if (TP.actif === g.id) return;
+      TP.actif = g.id;
+      rendreGraphesTemporel();
+    });
+    const tete = el("div", { class: "graphe-tete" }, el("h2", {}, `Graphe ${k + 1}`));
+    if (TP.graphes.length > 1) {
+      const x = el("button", { type: "button", class: "petit", title: "Retirer ce graphe (ses variables ne sont plus tracees)", "data-retirer-graphe": g.id }, "✕");
+      x.addEventListener("click", () => {
+        TP.graphes = TP.graphes.filter((y) => y.id !== g.id);
+        if (TP.actif === g.id) TP.actif = TP.graphes[0].id;
+        rendreVariablesTemporel();
+        rendreGraphesTemporel();
+      });
+      tete.append(x);
+    }
+    carte.append(tete);
+    if (!g.vars.length) {
+      carte.append(el("p", { class: "doux" }, "Aucune variable : en cocher dans la colonne de droite."));
+      n.append(carte);
+      return;
+    }
+    const courbes = [];
+    const manquantes = [];
+    const unites = new Set();
+    g.vars.forEach((nom, i) => {
+      const couleur = TEINTES[i % TEINTES.length];
+      const { unite, facteur } = uniteSignal(nom);
+      unites.add(unite);
+      const echelle = (v) => v.map((y) => (y === null || !Number.isFinite(y) ? null : y * facteur));
+      if (!d) return;
+      if (estConsigne(nom)) {
+        const v = (d.consignes || {})[nom];
+        if (v) courbes.push({ nom, valeurs: echelle(v), couleur, largeur: 1.4, unite });
+        else manquantes.push(nom);
+        return;
+      }
+      const lin = (d.mesures_lineaires || {})[nom];
+      const nl = (d.mesures || {})[nom];
+      if (lin) courbes.push({ nom: `${nom} (lineaire)`, valeurs: echelle(lin), couleur, largeur: 2, unite });
+      if (nl) courbes.push({ nom: `${nom} (non lineaire)`, valeurs: echelle(nl), couleur, largeur: 1.6, pointille: true, unite });
+      if (!lin && !nl) manquantes.push(nom);
+    });
+    const legende = el("div", { class: "legende graphe-legende" });
+    g.vars.forEach((nom, i) => legende.append(el("span", {},
+      el("i", { style: `border-top:3px solid ${TEINTES[i % TEINTES.length]}` }), `${nom} [${uniteSignal(nom).unite}]`)));
+    carte.append(legende);
+    if (d && courbes.length) {
+      const titreY = unites.size === 1 ? [...unites][0] : "unites mixtes";
+      const svg = grapheMulti(d.t, courbes, titreY);
+      svg.dataset.nom = `graphe_${k + 1}`;
+      svg.dataset.csv = ["t", ...courbes.map((c) => `${c.nom} [${c.unite}]`)].join(",") + "\n" +
+        d.t.map((t, i) => [t, ...courbes.map((c) => c.valeurs[i])].join(",")).join("\n");
+      carte.append(svg);
+    } else if (!d) {
+      carte.append(el("p", { class: "doux" }, "Simuler pour tracer."));
+    }
+    if (d && manquantes.length)
+      carte.append(el("p", { class: "doux var-manquantes" }, `non calculees : ${manquantes.join(", ")} -- relancer « Simuler »`));
+    n.append(carte);
+  });
+}
+
+/** Un graphe a plusieurs courbes : ``courbes`` = [{nom, valeurs, couleur,
+ *  largeur, pointille}] ; une valeur null coupe la courbe. */
+function grapheMulti(t, courbes, titreY) {
+  const W = 760, H = 310, ML = 70, MR = 14, MT = 26, MB = 34;
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, class: "graphe", style: "width:100%" });
+  const vals = courbes.flatMap((c) => c.valeurs).filter((v) => v !== null && Number.isFinite(v));
+  let y0 = Math.min(...vals), y1 = Math.max(...vals);
+  if (!(isFinite(y0) && isFinite(y1))) { y0 = -1; y1 = 1; }
+  // une courbe constante (une consigne avant son echelon) : une plage de
+  // +-1 % autour de sa valeur, pas des graduations a la sixieme decimale
+  if (y1 - y0 < 1e-9 * Math.max(1, Math.abs(y0))) { const m0 = Math.max(1e-3, Math.abs(y0) * 0.01); y0 -= m0; y1 += m0; }
+  const marge = (y1 - y0) * 0.08;
+  y0 -= marge; y1 += marge;
+  const px = (x) => ML + ((x - t[0]) / (t[t.length - 1] - t[0] || 1)) * (W - ML - MR);
+  const py = (y) => H - MB - ((y - y0) / (y1 - y0)) * (H - MT - MB);
+  for (let k = 0; k <= 4; k++) {
+    const y = y0 + ((y1 - y0) * k) / 4;
+    svg.append(el("line", { x1: ML, y1: py(y), x2: W - MR, y2: py(y), class: "grille" }));
+    svg.append(el("text", { x: ML - 6, y: py(y) + 4, "text-anchor": "end", class: "etiquette" }, fmt(y, 5)));
+  }
+  for (let k = 0; k <= 4; k++) {
+    const x = t[0] + ((t[t.length - 1] - t[0]) * k) / 4;
+    svg.append(el("text", { x: px(x), y: H - MB + 14, "text-anchor": "middle", class: "etiquette" }, fmt(x, 3)));
+  }
+  svg.append(el("text", { x: (ML + W) / 2, y: H - 4, "text-anchor": "middle", class: "etiquette" }, "temps [s]"));
+  svg.append(el("text", { x: ML, y: 14, class: "etiquette", "text-anchor": "start" }, `[${titreY}]`));
+  for (const c of courbes) {
+    let morceau = [];
+    const poser = () => {
+      if (morceau.length > 1)
+        svg.append(el("polyline", {
+          points: morceau.join(" "), fill: "none", stroke: c.couleur, "stroke-width": c.largeur || 1.6,
+          "stroke-dasharray": c.pointille ? "6 3" : null, "data-courbe": c.nom,
+        }));
+      morceau = [];
+    };
+    c.valeurs.forEach((v, i) => {
+      if (v === null || !Number.isFinite(v)) poser();
+      else morceau.push(`${px(t[i])},${py(v)}`);
+    });
+    poser();
+  }
+  return svg;
+}
+
 async function simuler() {
   const v = E.version;
   $("#temporel-etat").textContent = "simulation...";
-  const etats = Array.from($("#etats").selectedOptions).map((o) => o.value);
-  const quoi = Array.from($("#mesures").selectedOptions).map((o) => o.value);
+  const tracees = variablesTracees();
+  const quoi = tracees.filter((x) => !estConsigne(x));
+  const consignes = tracees.filter((x) => estConsigne(x));
   const scen = $("#scenario-actif").checked && E.scenario.length ? E.scenario : null;
-  // le rejeu demande la tension de chaque bus ; seules les mesures choisies
-  // s'affichent en courbes
-  const tousV = $("#rejeu-actif").checked
-    ? ((E.res.signaux && E.res.signaux.mesures) || []).filter((m) => m.startsWith("V_"))
-    : [];
-  const demandees = [...new Set([...quoi, ...tousV])];
+  const demandees = quoi;
   try {
     const d = await api("/api/temporel", corpsReseau({
       entree: $("#entree").value,
@@ -4561,25 +5335,24 @@ async function simuler() {
       t0: parseFloat($("#t0").value),
       duree: parseFloat($("#duree").value),
       n: 401,
-      etats: etats.length ? etats : null,
       voie: $("#voie").value,
       evenements: scen,
       mesures: demandees.length ? demandees : null,
+      consignes: consignes.length ? consignes : null,
       methode: $("#integrateur").value,
       pas: parseFloat($("#pas").value) ? parseFloat($("#pas").value) * 1e-6 : null,
-      limiteurs: $("#limiteurs").checked,
+      // le modele non lineaire, toujours avec ses non-linearites
+      limiteurs: true,
       protections_dc: !!($("#protections-dc") && $("#protections-dc").checked),
     }));
     if (v !== E.version) return;
-    const omise = $("#voie").value !== "non_lineaire" && !d.voies.includes("lineaire");
-    $("#temporel-etat").textContent = d.ecart
-      ? `ecart lineaire / non lineaire : ${d.ecart.absolu.toExponential(2)} (${(100 * d.ecart.relatif).toFixed(2)} % de l'amplitude)`
-      : omise
-        ? "voie lineaire omise : elle ne suit qu'un echelon unique"
-        : "";
+    const omis = $("#voie").value !== "non_lineaire" && !d.voies.includes("lineaire");
+    const msgs = [];
+    if (omis) msgs.push("modele lineaire omis : il ne suit qu'un echelon unique");
+    for (const a of d.avertissements || []) msgs.push(a);
+    $("#temporel-etat").textContent = msgs.join(" ; ");
     E.res.temporel = { ...d, affichees: quoi, scenario: scen ? JSON.parse(JSON.stringify(scen)) : [] };
-    rendreTemporel({ ...d, mesures: Object.fromEntries(Object.entries(d.mesures || {}).filter(([k]) => quoi.includes(k) || !tousV.includes(k))) });
-    preparerRejeu();
+    rendreTemporel(d);
   } catch (err) {
     $("#temporel-etat").textContent = "";
     const n = $("#graphes-temporel");
@@ -4589,12 +5362,10 @@ async function simuler() {
 }
 
 function rendreTemporel(d) {
-  const n = $("#graphes-temporel");
-  n.textContent = "";
   // les limiteurs qui ont joue : quand, qui, dans quel sens
   const b = $("#basculements");
   b.textContent = "";
-  if (d.integrateur) b.append(el("span", {}, `integrateur : ${d.integrateur}. `));
+  if (d.integrateur) b.append(el("span", {}, `solveur : ${d.integrateur}. `));
   const bs = d.basculements || [];
   if (bs.length) {
     const nom = { mode_lim: "limitation de courant", mode_e2: "butee d'excitation" };
@@ -4610,89 +5381,7 @@ function rendreTemporel(d) {
       x.manoeuvres.map((m) => `${m.genre} ${m.cible}`).join(", "));
     b.append(el("div", { class: "declenchements" }, `${ds.length} declenchement(s) de protection : ` + lignes_.join(" ; ")));
   }
-  // les mesures d'abord : c'est ce qu'on compare a un enregistrement, les
-  // etats bruts viennent apres pour comprendre ce qui s'est passe dedans
-  for (const [nom, v] of Object.entries(d.mesures || {})) {
-    const c = el("div", { class: "carte" });
-    c.append(el("h2", {}, nom + unite(nom)));
-    const g = graphe(d.t, { mesure: v }, nom);
-    g.dataset.nom = nom;
-    g.dataset.csv = "t," + nom + "\n" + d.t.map((t, i) => t + "," + v[i]).join("\n");
-    c.append(g);
-    n.append(c);
-  }
-  for (const [nom, series] of Object.entries(d.series)) {
-    const c = el("div", { class: "carte" });
-    c.append(el("h2", {}, nom));
-    const g = graphe(d.t, series, nom);
-    const voies = Object.keys(series);
-    g.dataset.nom = nom;
-    g.dataset.csv =
-      ["t"].concat(voies).join(",") +
-      "\n" +
-      d.t.map((t, i) => [t].concat(voies.map((v) => series[v][i])).join(",")).join("\n");
-    c.append(g);
-    n.append(c);
-  }
-}
-
-const STYLE_VOIE = {
-  lineaire: { stroke: "#1f4e79", "stroke-width": 1.8 },
-  non_lineaire: { stroke: "#bf2617", "stroke-width": 1.6, "stroke-dasharray": "5 3" },
-  mesure: { stroke: "#2a7a4b", "stroke-width": 1.8 },
-};
-
-// Une mesure porte son unite dans son prefixe ; l'afficher evite de lire un
-// module de tension comme une frequence.
-function unite(nom) {
-  if (nom.startsWith("V_")) return " [pu]";
-  if (nom.startsWith("angle_")) return " [deg]";
-  if (nom.startsWith("f_") || nom.startsWith("fm_")) return " [Hz]";
-  if (nom.startsWith("P_") || nom.startsWith("Q_")) return " [pu]";
-  return "";
-}
-
-function graphe(t, series, titre) {
-  const W = 560, H = 260, ML = 64, MR = 14, MT = 12, MB = 32;
-  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, class: "graphe", style: "width:100%" });
-  // un NaN rendu null (grandeur d'un element retire par une manoeuvre) est
-  // un TROU dans la courbe, pas un zero : on l'ecarte des bornes et on coupe
-  // le trace a cet endroit
-  const vals = Object.values(series).flat().filter((v) => v !== null && Number.isFinite(v));
-  let y0 = Math.min(...vals), y1 = Math.max(...vals);
-  if (!(isFinite(y0) && isFinite(y1))) { y0 = -1; y1 = 1; }
-  if (y1 - y0 < 1e-12) { y0 -= 1e-9; y1 += 1e-9; }
-  const m = (y1 - y0) * 0.08;
-  y0 -= m; y1 += m;
-  const px = (x) => ML + ((x - t[0]) / (t[t.length - 1] - t[0] || 1)) * (W - ML - MR);
-  const py = (y) => H - MB - ((y - y0) / (y1 - y0)) * (H - MT - MB);
-
-  for (let k = 0; k <= 4; k++) {
-    const y = y0 + ((y1 - y0) * k) / 4;
-    svg.append(el("line", { x1: ML, y1: py(y), x2: W - MR, y2: py(y), class: "grille" }));
-    svg.append(el("text", { x: ML - 6, y: py(y) + 4, "text-anchor": "end", class: "etiquette" }, fmt(y, 4)));
-  }
-  for (let k = 0; k <= 4; k++) {
-    const x = t[0] + ((t[t.length - 1] - t[0]) * k) / 4;
-    svg.append(el("text", { x: px(x), y: H - MB + 14, "text-anchor": "middle", class: "etiquette" }, fmt(x, 3)));
-  }
-  if (y0 < 0 && y1 > 0) svg.append(el("line", { x1: ML, y1: py(0), x2: W - MR, y2: py(0), class: "axe" }));
-  svg.append(el("text", { x: (ML + W) / 2, y: H - 4, "text-anchor": "middle", class: "etiquette" }, "temps [s]"));
-
-  for (const [voie, y] of Object.entries(series)) {
-    let morceau = [];
-    const poser = () => {
-      if (morceau.length > 1)
-        svg.append(el("polyline", Object.assign({ points: morceau.join(" "), fill: "none" }, STYLE_VOIE[voie] || {})));
-      morceau = [];
-    };
-    y.forEach((v, i) => {
-      if (v === null || !Number.isFinite(v)) poser();
-      else morceau.push(`${px(t[i])},${py(v)}`);
-    });
-    poser();
-  }
-  return svg;
+  rendreGraphesTemporel();
 }
 
 // =====================================================================
@@ -5897,7 +6586,7 @@ async function ouvrir(fichier) {
     if (ext === "html" || ext === "htm") {
       const doc = new DOMParser().parseFromString(texte, "text/html");
       const n = doc.getElementById("g2egrid-tables");
-      if (!n) throw new Error("ce fichier HTML n'est pas un rapport g2egrid");
+      if (!n) throw new Error("ce fichier HTML n'est pas un rapport G2Egrid");
       const d = JSON.parse(n.textContent);
       sortirZones();
       poser(d.tables, d.positions, d.nom);
@@ -5950,10 +6639,6 @@ function figuresCalculees() {
   prendre("Point de fonctionnement", "#canevas-lf", !!E.res.lf);
   prendre("Carte des modes", "#carte-modes", !!E.res.modal);
   prendre("Mode sur le schema", "#schema-mode", !!E.res.forme);
-  prendre("Continuation : max Re", "#carte-cont", !!E.res.continuation);
-  prendre("Continuation : lieu des modes", "#carte-lieu", !!E.res.continuation);
-  prendre("Boucle mineure : lieux caracteristiques", "#carte-nyquist", !!E.res.impedance);
-  prendre("Boucle mineure : impedances", "#carte-zbode", !!E.res.impedance);
   return f;
 }
 
@@ -5995,14 +6680,38 @@ async function exporterVers(quoi) {
   }
 }
 
+/** Le script du reseau, en Python (un Atelier) ou en MATLAB (un script
+ *  G2Elin V2 au gabarit de matlab/G2Elin_V2/reseaux_test). Ce que le script
+ *  MATLAB n'emporte pas est dit sous le bouton. */
 async function produireCode() {
+  const matlab = $("#code-langage").value === "matlab";
+  const etatCode = $("#code-etat");
+  etatCode.textContent = "";
+  etatCode.style.color = "";
   try {
-    const nom = $("#code-catalogue").checked ? ($("#nom-reseau").value || null) : null;
-    const d = await api("/api/code", { reseau: corpsFichier(), nom });
-    $("#code-python").value = d.python;
+    if (matlab) {
+      const d = await api("/api/code/matlab", { reseau: corpsFichier() });
+      $("#code-python").value = d.matlab;
+      E.codeFichier = d.fichier;
+      if (d.avertissements.length) {
+        etatCode.textContent = "ATTENTION : " + d.avertissements.join(" ; ");
+        etatCode.style.color = "var(--erreur)";
+      } else etatCode.textContent = "script G2Elin V2 : a executer apres addpath(genpath('matlab/G2Elin_V2'))";
+    } else {
+      const nom = $("#code-catalogue").checked ? ($("#nom-reseau").value || null) : null;
+      const d = await api("/api/code", { reseau: corpsFichier(), nom });
+      $("#code-python").value = d.python;
+      E.codeFichier = `${(E.tables && E.tables.nom) || "reseau"}.py`.replace(/[^\w.-]+/g, "_");
+    }
   } catch (err) {
     $("#code-python").value = "ECHEC : " + err.message;
+    E.codeFichier = null;
   }
+}
+
+function majLangageCode() {
+  $("#code-catalogue-choix").hidden = $("#code-langage").value === "matlab";
+  $("#code-etat").textContent = "";
 }
 
 // =====================================================================
@@ -6057,7 +6766,7 @@ async function construireDoc() {
 }
 
 // =====================================================================
-// onglet Limites et impedances
+// traces de courbes (onglet Evenements)
 // =====================================================================
 const TEINTES = ["#1f4e79", "#bf2617", "#2a7a4b", "#e08b2a", "#6b3fa0", "#0f7d8c", "#8a5a2b", "#c2185b"];
 
@@ -6105,226 +6814,6 @@ function tracerCourbes(svg, prefixe, series, o) {
   };
   barreBornes(prefixe, rendre);
   rendre();
-}
-
-function listeBifurcations(n, bifs) {
-  n.textContent = "";
-  for (const b of bifs)
-    n.append(el("div", { class: "pb " + (b.sens > 0 ? "erreur" : "avis") }, b.texte));
-  if (!bifs.length)
-    n.append(el("div", { class: "pb ok" }, "aucune bifurcation sur l'intervalle"));
-}
-
-async function chargerElements() {
-  if (E._elementsVersion === E.version && E._elements) return E._elements;
-  const d = await api("/api/elements", corpsReseau());
-  E._elements = d;
-  E._elementsVersion = E.version;
-  const remplir = (sel, liste) => {
-    const garde = sel.value;
-    sel.textContent = "";
-    for (const x of liste) sel.append(el("option", { value: x.nom }, `${x.nom} (${x.classe})`));
-    if (liste.some((x) => x.nom === garde)) sel.value = garde;
-  };
-  remplir($("#cont-element"), d);
-  remplir($("#imp-element"), d.filter((x) => x.convertisseur));
-  remplirParametresContinuation();
-  return d;
-}
-
-// (nom distinct de remplirParametres, celle de l'onglet Variations : deux
-// declarations de meme nom, la seconde ecrase la premiere et la liste des
-// parametres a balayer restait vide)
-function remplirParametresContinuation() {
-  const x = (E._elements || []).find((e) => e.nom === $("#cont-element").value);
-  const sel = $("#cont-param");
-  const garde = sel.value;
-  sel.textContent = "";
-  if (!x) return;
-  for (const [k, v] of Object.entries(x.parametres)) sel.append(el("option", { value: k }, `${k} = ${fmt(v, 4)}`));
-  if (garde in x.parametres) sel.value = garde;
-  bornesParametre();
-}
-
-function bornesParametre() {
-  const x = (E._elements || []).find((e) => e.nom === $("#cont-element").value);
-  if (!x) return;
-  const v = x.parametres[$("#cont-param").value];
-  if (v === undefined) return;
-  const base = Math.abs(v) || 1;
-  $("#cont-de").value = +(base / 3).toPrecision(4);
-  $("#cont-a").value = +(base * 3).toPrecision(4);
-}
-
-/** Les stations en statisme Vdc-P du reseau : bus alternatif -> kdroop. */
-function stationsStatisme() {
-  const out = {};
-  for (const r of lignes("T_VSCs"))
-    if (String(r[3]) === "droop") out[+r[1]] = +(((E.tables.PARAMS_PAR_BUS || {})[r[1]] || {}).kdroop || 0);
-  return out;
-}
-
-function remplirStatismes() {
-  const sel = $("#stat-stations");
-  const avant = sel.value;
-  sel.textContent = "";
-  const st = stationsStatisme();
-  const bus = Object.keys(st);
-  sel.append(el("option", { value: "" }, bus.length ? `toutes (${bus.length})` : "aucune station en statisme"));
-  for (const b of bus) sel.append(el("option", { value: b }, `bus ${b} (k = ${fmt(100 * st[b], 3)} %)`));
-  if ([...sel.options].some((o) => o.value === avant)) sel.value = avant;
-}
-
-async function balayerStatismes() {
-  const v = E.version;
-  $("#stat-etat").textContent = "calcul...";
-  $("#stat-bifs").textContent = "";
-  try {
-    const choix = $("#stat-stations").value;
-    const d = await lancerTache("statismes", corpsReseau({
-      debut: parseFloat($("#stat-de").value) || 0.25,
-      fin: parseFloat($("#stat-a").value) || 4,
-      pas: parseInt($("#stat-pas").value) || 9,
-      stations: choix ? [+choix] : null,
-    }));
-    if (v !== E.version) return;
-    E.res.statismes = d;
-    $("#stat-etat").textContent = `stations ${d.stations.join(", ")} ; ${d.resume.split("\n")[0]}`;
-    const verticales = [{ x: 1, texte: "statismes du reseau" }];
-    const enDroop = new Set(d.stations.map(String));
-    const sp = Object.entries(d.p_mw).map(([b, ys], k) => ({
-      xs: d.mu, ys, nom: `bus ${b}${enDroop.has(b) ? " (statisme)" : ""}`,
-      couleur: TEINTES[k % TEINTES.length], largeur: enDroop.has(b) ? 2.4 : 1.2, pointille: !enDroop.has(b),
-    }));
-    tracerCourbes($("#carte-statp"), "statp", sp, { titreX: "facteur sur k (log10)", titreY: "P [MW]", logX: true, verticales });
-    const sv = Object.entries(d.vdc).map(([b, ys], k) => ({ xs: d.mu, ys, nom: `noeud ${b}`, couleur: TEINTES[k % TEINTES.length], largeur: 1.4 }));
-    tracerCourbes($("#carte-statv"), "statv", sv, { titreX: "facteur sur k (log10)", titreY: "Vdc [pu]", logX: true, verticales });
-    tracerCourbes($("#carte-statre"), "statre", [{ xs: d.mu, ys: d.max_re, nom: "max Re(lambda)", largeur: 2.2 }], {
-      titreX: "facteur sur k (log10)", titreY: "max Re [1/s]", logX: true, zeroY: true,
-      verticales: [...verticales, ...d.bifurcations.map((b) => ({ x: b.mu, texte: `${b.genre} ${fmt(b.mu, 4)}` }))],
-    });
-    listeBifurcations($("#stat-bifs"), d.bifurcations);
-  } catch (err) {
-    $("#stat-etat").textContent = "";
-    $("#stat-bifs").append(el("div", { class: "pb erreur" }, err.message));
-  }
-}
-
-async function suivreParametre() {
-  const v = E.version;
-  $("#cont-etat").textContent = "calcul...";
-  try {
-    const d = await lancerTache("continuation", corpsReseau({
-      element: $("#cont-element").value,
-      parametre: $("#cont-param").value,
-      debut: parseFloat($("#cont-de").value),
-      fin: parseFloat($("#cont-a").value),
-      pas: parseInt($("#cont-pas").value) || 15,
-      log: $("#cont-log").checked,
-      equilibre: $("#cont-eq").checked,
-    }));
-    if (v !== E.version) return;
-    E.res.continuation = d;
-    const nom = `${$("#cont-element").value}.${$("#cont-param").value}`;
-    $("#cont-etat").textContent = d.resume.split("\n")[0];
-    const log = $("#cont-log").checked;
-    tracerCourbes($("#carte-cont"), "cont", [{ xs: d.mu, ys: d.max_re, nom: "max Re(lambda)", largeur: 2.2 }], {
-      titreX: nom + (log ? " (log10)" : ""), titreY: "max Re(lambda) [1/s]", logX: log, zeroY: true,
-      verticales: d.bifurcations.map((b) => ({ x: b.mu, texte: `${b.genre} ${fmt(b.mu, 4)}` })),
-    });
-    // le lieu des modes : du clair (debut) au fonce (fin)
-    const series = [];
-    for (const [k, t] of d.trajectoires.entries()) {
-      const base = TEINTES[k % TEINTES.length];
-      series.push({ xs: t.re, ys: t.im.map((y) => y / (2 * Math.PI)), couleur: base, largeur: 1.6, nom: `mode ${k + 1}` });
-    }
-    tracerCourbes($("#carte-lieu"), "lieu", series, {
-      titreX: "Re(lambda) [1/s]", titreY: "f [Hz]", zeroX: true,
-      apres: (P) => {
-        for (const [k, t] of d.trajectoires.entries()) {
-          const n = t.re.length;
-          t.re.forEach((x, i) => {
-            const c = el("circle", { cx: P.PX(x), cy: P.PY(t.im[i] / (2 * Math.PI)), r: 3, fill: TEINTES[k % TEINTES.length], "fill-opacity": 0.25 + (0.75 * i) / Math.max(1, n - 1) });
-            infobulle(c, `${nom} = ${fmt(d.mu[i], 4)}` + "\n" + `lambda = ${fmt(x, 4)} + ${fmt(t.im[i], 4)}j`);
-            P.g.append(c);
-          });
-        }
-      },
-    });
-    listeBifurcations($("#cont-bifs"), d.bifurcations);
-  } catch (err) {
-    $("#cont-etat").textContent = "";
-    $("#cont-bifs").textContent = "";
-    $("#cont-bifs").append(el("div", { class: "pb erreur" }, err.message));
-  }
-}
-
-/** Les lieux caracteristiques, sur tout l'axe (f < 0 : les conjugues). En
- *  echelle compressee, un point de rayon r est trace a log10(1 + r) : le
- *  point critique -1 tombe a -0,301, et les excursions lointaines des
- *  resonances ne l'ecrasent plus. Le nombre de tours n'en change pas. */
-function rendreNyquist() {
-  const d = E.res.impedance;
-  if (!d) return;
-  const comp = $("#imp-compresse").checked;
-  const c = (x, y) => {
-    if (!comp) return [x, y];
-    const r = Math.hypot(x, y);
-    const k = r > 0 ? Math.log10(1 + r) / r : 1;
-    return [k * x, k * y];
-  };
-  const series = d.lieux.flatMap((l, k) => {
-    const pts = l.re.map((x, i) => c(x, l.im[i]));
-    return [
-      { xs: pts.map((p) => p[0]), ys: pts.map((p) => p[1]), couleur: TEINTES[k], nom: `lieu ${k + 1}, f > 0` },
-      { xs: pts.map((p) => p[0]), ys: pts.map((p) => -p[1]), couleur: TEINTES[k], pointille: true, nom: `lieu ${k + 1}, f < 0` },
-    ];
-  });
-  const [mx, my] = c(-1, 0);
-  tracerCourbes($("#carte-nyquist"), "nyq", series, {
-    titreX: comp ? "Re (rayon en log10(1 + r))" : "Re", titreY: "Im", zeroX: true, zeroY: true,
-    marqueurs: [{ x: mx, y: my, couleur: "#1c2330", texte: "point critique -1" }],
-  });
-}
-
-async function boucleMineure() {
-  const v = E.version;
-  $("#imp-etat").textContent = "calcul...";
-  try {
-    const d = await lancerTache("impedance", corpsReseau({
-      element: $("#imp-element").value,
-      f_min: parseFloat($("#imp-fmin").value) || 0.1,
-      f_max: parseFloat($("#imp-fmax").value) || 5000,
-    }));
-    if (v !== E.version) return;
-    E.res.impedance = d;
-    $("#imp-etat").textContent = `${d.element} au bus ${d.bus}, forme ${d.forme}`;
-    const n = $("#imp-verdict");
-    n.textContent = "";
-    const genre = !d.applicable ? "avis" : d.stable ? "ok" : "erreur";
-    const verdict = !d.applicable
-      ? `boucle ouverte instable (P = ${d.instables + d.tours}) : le nombre de tours ne se lit pas seul`
-      : d.stable ? "critere satisfait : aucun tour autour de -1" : `${-d.tours} tour(s) autour de -1 : ${d.instables} mode(s) instable(s)`;
-    n.append(el("div", { class: "pb " + genre }, `${verdict} ; marge |1 + lambda(L)| = ${fmt(d.marge, 3)} a ${fmt(d.f_marge, 1)} Hz`));
-    rendreNyquist();
-    const dB = (z) => 20 * Math.log10(Math.max(z, 1e-12));
-    tracerCourbes($("#carte-zbode"), "zb", [
-      { xs: d.f, ys: d.z_reste.map(dB), couleur: "#1f4e79", nom: "|Z| du reste du reseau", largeur: 2 },
-      { xs: d.f, ys: d.z_equipement.map(dB), couleur: "#2a7a4b", nom: `|Z| de ${d.element}`, largeur: 2 },
-    ], {
-      titreX: "f [Hz] (log10)", titreY: "|Z| [dB pu]", logX: true,
-      apres: (P) => {
-        for (const [a, b] of d.non_passif) {
-          const x0 = P.PX(Math.log10(a)), x1 = P.PX(Math.log10(b));
-          P.g.append(el("rect", { x: Math.min(x0, x1), y: 0, width: Math.max(2, Math.abs(x1 - x0)), height: 2000, fill: "#bf2617", "fill-opacity": 0.08 }));
-        }
-      },
-    });
-  } catch (err) {
-    $("#imp-etat").textContent = "";
-    $("#imp-verdict").textContent = "";
-    $("#imp-verdict").append(el("div", { class: "pb erreur" }, err.message));
-  }
 }
 
 // =====================================================================
@@ -6458,13 +6947,11 @@ async function simulerEvt() {
     const d = await lancerTache("apres_evenement", corpsReseau({
       evenements: EVT.liste,
       duree: parseFloat($("#evt-duree").value) || 5,
-      n: parseInt($("#evt-n").value, 10) || 501,
       pas: Number.isFinite(pas) && pas > 0 ? pas / 1000 : null,
-      limiteurs: $("#evt-limiteurs").checked,
+      // le modele non lineaire, toujours avec ses non-linearites
+      limiteurs: true,
       relais: relaisEvt(),
       protections_dc: $("#evt-prot-dc").checked,
-      v_bas: parseFloat($("#evt-vbas").value) || 0.9,
-      v_haut: parseFloat($("#evt-vhaut").value) || 1.1,
     }));
     if (v !== E.version) return;
     EVT.res = d;
@@ -6734,7 +7221,10 @@ function activerOnglet(nom) {
   if (nom === "tables") rendreTables();
   if (nom === "loadflow") {
     rendrePoint();
+    // l'onglet recapitule ET calcule : le load flow du reseau tel qu'il est
+    // se lance a l'ouverture, s'il n'est pas deja fait
     if (E.res.lf) rendreLoadflow();
+    else if (E.tables && lignes("Y_DER").length) calculerLoadflow();
     if (E.res.scc) rendreScc();
   }
   if (nom === "impact" && E.res.impact) rendreImpact();
@@ -6750,13 +7240,9 @@ function activerOnglet(nom) {
     pret().catch(() => {}).then(rendreCibleBalayage);
     if (E.res.balayage && E.lieux) dessinerLieux();
   }
-  if (nom === "blocs") rendreBlocs();
+  if (nom === "catalogue" && typeof chargerEquipements === "function") chargerEquipements();
   if (nom === "equations") rendreEquations();
   if (nom === "doc" && !E.docDemandee) ouvrirDoc();
-  if (nom === "stabilite") {
-    remplirStatismes();
-    chargerElements().catch((e) => ($("#cont-etat").textContent = e.message));
-  }
 }
 
 async function rafraichirCatalogue(choisi) {
@@ -6857,23 +7343,27 @@ async function demarrer() {
   $("#mode-animer").addEventListener("change", rendreModeSchema);
   $("#filtre-domaine").addEventListener("change", rendreModal);
   $("#btn-impact-dc").addEventListener("click", calculerImpactContinu);
-  $("#btn-stat").addEventListener("click", balayerStatismes);
-  $("#btn-cont").addEventListener("click", suivreParametre);
-  $("#btn-imp").addEventListener("click", boucleMineure);
   initFrise();
-  $("#btn-rejeu").addEventListener("click", basculerRejeu);
-  $("#rejeu-t").addEventListener("input", (e) => {
-    arreterRejeu();
-    rendreRejeu(+e.target.value);
-  });
   $("#duree").addEventListener("change", rendreFrise);
-  $("#imp-compresse").addEventListener("change", () => {
-    ecrireBornes("nyq", null);
-    rendreNyquist();
-  });
-  $("#cont-element").addEventListener("change", remplirParametresContinuation);
-  $("#cont-param").addEventListener("change", bornesParametre);
   $("#btn-temporel").addEventListener("click", simuler);
+  $("#btn-graphe-ajouter").addEventListener("click", () => {
+    const id = TP.prochain++;
+    TP.graphes.push({ id, vars: [] });
+    TP.actif = id;
+    rendreVariablesTemporel();
+    rendreGraphesTemporel();
+  });
+  let minuteurVar = null;
+  $("#var-filtre").addEventListener("input", () => {
+    clearTimeout(minuteurVar);
+    minuteurVar = setTimeout(rendreVariablesTemporel, 120);
+  });
+  for (const r of document.querySelectorAll('input[name="unites-temporel"]'))
+    r.addEventListener("change", () => {
+      TP.unites = r.value;
+      rendreVariablesTemporel();
+      rendreGraphesTemporel();
+    });
   $("#evt-genre").addEventListener("change", () => remplirCiblesEvt(true));
   $("#evt-filtre").addEventListener("input", () => remplirCiblesEvt());
   $("#btn-evt-ajouter").addEventListener("click", ajouterEvt);
@@ -6913,6 +7403,15 @@ async function demarrer() {
   $("#btn-export").addEventListener("click", exporter);
   $$("[data-exporter]").forEach((b) => b.addEventListener("click", () => exporterVers(b.dataset.exporter)));
   $("#btn-code").addEventListener("click", produireCode);
+  $("#code-langage").addEventListener("change", () => {
+    majLangageCode();
+    if ($("#code-python").value) produireCode();
+  });
+  $("#btn-telecharger-code").addEventListener("click", () => {
+    const texte = $("#code-python").value;
+    if (!texte || texte.startsWith("ECHEC")) return etat("produire le script d'abord", true);
+    telecharger(texte, "text/plain", E.codeFichier || ($("#code-langage").value === "matlab" ? "reseau_script.m" : "reseau.py"));
+  });
   $("#btn-copier-code").addEventListener("click", () => navigator.clipboard && navigator.clipboard.writeText($("#code-python").value));
   $("#btn-impact").addEventListener("click", calculerImpact);
   $("#btn-mul-gfl").addEventListener("click", ajouterGflAleatoires);
@@ -6924,6 +7423,7 @@ async function demarrer() {
   $("#btn-doc-construire").addEventListener("click", construireDoc);
   $("#btn-un-slack").addEventListener("click", unSlackToutPQ);
   $("#voir-transits").addEventListener("change", rendreLoadflow);
+  $("#voir-puissances").addEventListener("change", dessiner);
   for (const id of ["#axe-x", "#axe-y"]) {
     const sel = $(id);
     for (const [k, a] of Object.entries(AXES)) sel.append(el("option", { value: k }, a.nom));

@@ -93,6 +93,9 @@ t = Tables(
     GFM_PARAMS=dict(globals().get("GFM_PARAMS", {})),
     GFL_PARAMS=dict(globals().get("GFL_PARAMS", {})),
     PARAMS_PAR_BUS=dict(globals().get("PARAMS_PAR_BUS", {})),
+    PARAMS_PAR_ELEMENT=dict(globals().get("PARAMS_PAR_ELEMENT", {})),
+    EQUATIONS_PAR_ELEMENT=dict(globals().get("EQUATIONS_PAR_ELEMENT", {})),
+    MODELES_BLOCS=dict(globals().get("MODELES_BLOCS", {})),
     nom=NOM_RESEAU,
 )
 net = assembler(t)
@@ -279,7 +282,7 @@ def cellules(intro_md: str, donnees_src: str) -> list[tuple[str, str]]:
 
 def notebook(intro_md: str, donnees_src: str) -> Any:
     """Un ``nbformat.NotebookNode`` complet, non execute."""
-    import nbformat  # noqa: PLC0415
+    import nbformat
 
     nb = nbformat.v4.new_notebook()
     nb.cells = [
@@ -303,12 +306,12 @@ def ecrire(
     timeout: int = 1800,
 ) -> pathlib.Path:
     """Ecrit le notebook, execute si on le demande, et rend son chemin."""
-    import nbformat  # noqa: PLC0415
+    import nbformat
 
     chemin = pathlib.Path(chemin)
     nb = notebook(intro_md, donnees_src)
     if executer:
-        from nbconvert.preprocessors import ExecutePreprocessor  # noqa: PLC0415
+        from nbconvert.preprocessors import ExecutePreprocessor
 
         ExecutePreprocessor(timeout=timeout, kernel_name="python3").preprocess(
             nb, {"metadata": {"path": str(chemin.parent)}}

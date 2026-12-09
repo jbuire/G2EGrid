@@ -131,7 +131,6 @@ La boucle signale son avancement par {mod}`g2egrid.noyau.progres` ; voir
 
 ## Dans l'atelier
 
-Onglet **Limites et impédances** : *Continuation d'un paramètre* (élément et paramètre choisis dans des
-listes, échelle logarithmique, max Re du spectre et lieu des modes que le
-paramètre déplace). Elle tourne en tâche de fond, avec une barre
-d'avancement et un bouton *Arrêter*.
+La continuation n'a plus d'onglet dans l'atelier : elle se lance en Python
+(ci-dessus) ou par l'API (`POST /api/taches/continuation`), qui la fait
+tourner en tâche de fond.

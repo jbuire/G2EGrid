@@ -1,7 +1,7 @@
 # Exemples par fonctionnalité
 
 Un exemple court, **exécutable tel quel**, pour chaque fonctionnalité de
-g2egrid, de la construction d'un réseau au rapport d'étude. Chaque section
+G2Egrid, de la construction d'un réseau au rapport d'étude. Chaque section
 renvoie à la page du guide qui l'explique en détail. Les blocs se suivent : on
 les exécute dans l'ordre, depuis le dossier `g2egrid/` du dépôt
 (`uv run python`). La suite de tests les exécute tous

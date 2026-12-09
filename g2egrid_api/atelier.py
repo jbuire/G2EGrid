@@ -62,19 +62,17 @@ class Atelier:
 
     # ------------------------------------------------------------ ouvrir
     @classmethod
-    def catalogue(cls, nom: str) -> "Atelier":
+    def catalogue(cls, nom: str) -> Atelier:
         """Un reseau du catalogue -- exemple, notebook, ou sauvegarde."""
         r = cat.charger_reseau(nom)
         return cls(reseau=r) if r.instances else cls(tables=aplatir(r))
 
     @classmethod
-    def vide(
-        cls, nom: str = "reseau", f0: float = 50.0, Sb: float = 100e6
-    ) -> "Atelier":
+    def vide(cls, nom: str = "reseau", f0: float = 50.0, Sb: float = 100e6) -> Atelier:
         return cls(tables=construction.reseau_vide(nom, f0, Sb))
 
     @classmethod
-    def depuis_json(cls, d: dict) -> "Atelier":
+    def depuis_json(cls, d: dict) -> Atelier:
         """N'importe quelle forme : fichier .g2egrid.json, reponse de l'API..."""
         lu = analyse.lire_fichier(d)
         if lu["instances"]:
@@ -82,13 +80,21 @@ class Atelier:
         return cls(tables=analyse.tables_depuis_json(lu["tables"]))
 
     @classmethod
-    def depuis_globales(cls, g: dict[str, Any]) -> "Atelier":
+    def depuis_globales(cls, g: dict[str, Any]) -> Atelier:
         """Les tables d'une cellule de donnees executee (``Y_DER = [...]`` ...)."""
         t = Tables(
             **{k: list(g.get(k, [])) for k in TABLES},
             **{
                 k: dict(g.get(k, {}))
-                for k in ("SM_PARAMS", "GFM_PARAMS", "GFL_PARAMS", "PARAMS_PAR_BUS")
+                for k in (
+                    "SM_PARAMS",
+                    "GFM_PARAMS",
+                    "GFL_PARAMS",
+                    "PARAMS_PAR_BUS",
+                    "PARAMS_PAR_ELEMENT",
+                    "EQUATIONS_PAR_ELEMENT",
+                    "MODELES_BLOCS",
+                )
             },
             f0=float(g.get("f0", 50.0)),
             Sb=float(g.get("Sb", 100e6)),
@@ -214,9 +220,7 @@ class Atelier:
         return analyse.impact(reseau_vers_json(self.reseau), f_max, par_poste)
 
     # ---------------------------------------------------------- comparer
-    def comparer(
-        self, reference: "Atelier", f_max: float | None = None
-    ) -> pd.DataFrame:
+    def comparer(self, reference: Atelier, f_max: float | None = None) -> pd.DataFrame:
         """Les modes de ``reference`` (A) face a ceux de ce reseau (B).
 
         Une ligne par mode apparie ; les modes presents d'un seul cote ont

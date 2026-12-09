@@ -43,13 +43,12 @@
   <button data-onglet="modal" title="T_eig et carte des valeurs propres">Modes</button>
   <button data-onglet="balayage" title="Faire varier un parametre et suivre les modes">Variations</button>
   <button data-onglet="robustesse" title="Quels modes bougent quand la puissance varie ou qu'un element declenche (N-1)">Robustesse</button>
-  <button data-onglet="stabilite" title="Continuation d'un parametre et bifurcations de Hopf, critere de la boucle mineure (impedances)">Limites et impedances</button>
   <button data-onglet="simplification" title="Hypotheses de simplification du calcul des modes : rendre des dynamiques algebriques (dx/dt = 0), par type d'equipement ou par equipement">Simplifications</button>
   <button data-onglet="temporel">Temporel</button>
   <button data-onglet="evenements" title="Les grandeurs electriques apres un evenement transitoire ou de consigne : tension de chaque bus, P et Q des unites, frequence ; relais de surtension et cascades">Evenements</button>
   <button data-onglet="impact" title="Ce que la distribution change au transport">Transport / distribution</button>
   <button data-onglet="equations" title="La liste des equations dynamiques dx/dt = f(x, u) de tous les equipements du reseau, modifiables sur place">Equations</button>
-  <button data-onglet="blocs" title="Decrire un nouvel element du reseau par un schema-bloc, compile en equations">Blocs</button>
+  <button data-onglet="catalogue" title="Les equipements du catalogue : les creer, les modifier, les poser sur le reseau">Catalogue</button>
   <button data-onglet="export" title="Le script Python et les exports">Code</button>
   <button data-onglet="doc" title="La documentation : guide, theorie, equations des modeles, API">Documentation</button>
 </nav>
@@ -99,6 +98,7 @@
         <h2>Outils</h2>
         <button data-outil="select" class="actif">Selection / deplacer</button>
         <div id="palette-outils"></div>
+        <div id="palette-catalogue"></div>
         <div class="sep">Edition</div>
         <button id="btn-copier" title="Copier l'equipement selectionne, avec ses parametres (Ctrl+C)">Copier</button>
         <button id="btn-coller" title="Le coller : cliquer ensuite le bus qui le recevra (Ctrl+V)">Coller</button>
@@ -106,6 +106,8 @@
         <button data-outil="lasso" title="Tracer un rectangle autour des bus a regrouper">Definir une zone</button>
         <button id="btn-placer">Replacer les bus</button>
         <button id="btn-import" title="Importer un reseau du catalogue ou d'un fichier, et le raccorder a celui-ci">Importer un reseau</button>
+        <div class="sep">Affichage</div>
+        <label class="case-service" title="La puissance nominale de chaque equipement et de chaque transformateur, a cote de son symbole (elle se modifie dans ses proprietes et dans sa fiche)"><input type="checkbox" id="voir-puissances" checked> puissances nominales</label>
       </div>
 
       <div class="carte croissant">
@@ -145,7 +147,12 @@
   <!-- ======================================================= LOADFLOW -->
   <section class="onglet" id="onglet-loadflow">
     <div class="carte">
-      <h2>Point de fonctionnement : type de chaque bus et consignes</h2>
+      <h2>Point de fonctionnement : recapitulatif du reseau</h2>
+      <p class="doux">Les consignes que l'onglet Reseau a fixees, equipement par equipement :
+        le type du bus et les consignes d'une source, la puissance d'une charge, le cote continu.
+        Elles se saisissent dans la fiche de chaque equipement (double-clic sur le schema) et se
+        corrigent ici aussi : ce sont les memes valeurs. Le load flow se calcule a l'ouverture
+        de l'onglet.</p>
       <p class="doux">Le cas le plus courant : <b>un equipement en slack</b> (la reference
         d'angle et de tension) et <b>tous les autres en PQ</b>. Un bus PV tient sa tension et
         son P ; un bus PQ son P et son Q. Les charges sont en impedance constante.</p>
@@ -310,28 +317,27 @@
   <!-- ======================================================= TEMPOREL -->
   <section class="onglet" id="onglet-temporel">
     <div class="formulaire">
-      <div><label for="entree">Consigne</label><select id="entree"></select></div>
+      <div><label for="entree">Consigne perturbee</label><select id="entree"></select></div>
       <div><label for="amplitude">Amplitude [pu]</label><input type="number" id="amplitude" value="0.01" step="0.005"></div>
       <div><label for="t0">Instant [s]</label><input type="number" id="t0" value="0" step="0.05" min="0"></div>
       <div><label for="duree">Duree [s]</label><input type="number" id="duree" value="1" step="0.5" min="0.01"></div>
-      <div><label for="voie">Voie</label>
+      <div><label for="voie" title="Le modele lineaire (petit signal, autour du point de fonctionnement) et le modele non lineaire (toutes ses non-linearites actives : limitations, saturations, butees)">Modele</label>
         <select id="voie">
-          <option value="les_deux">les deux</option>
+          <option value="les_deux">lineaire et non lineaire</option>
           <option value="lineaire">lineaire</option>
           <option value="non_lineaire">non lineaire</option>
         </select></div>
-      <div><label for="etats">Etats traces</label><select id="etats" multiple size="4" style="min-width:230px"></select></div>
-      <div><label for="mesures">Mesures</label><select id="mesures" multiple size="4" style="min-width:200px"></select></div>
-      <div><label for="integrateur" title="auto : BDF2 des qu'il y a une manoeuvre (defaut, ouverture...), Radau sinon">Integrateur</label>
+      <div><label for="integrateur" title="Le solveur du modele non lineaire. auto : BDF2 des qu'il y a une manoeuvre (defaut, ouverture...), Radau sinon">Solveur</label>
         <select id="integrateur">
           <option value="auto">auto</option>
           <option value="Radau">Radau (pas adaptatif)</option>
           <option value="BDF2">BDF2 (pas fixe)</option>
         </select></div>
       <div><label for="pas" title="pas de BDF2 ; vide = 1/(400 f0)">Pas BDF2 [us]</label><input type="number" id="pas" placeholder="auto" min="1" step="10" style="width:80px"></div>
-      <label class="doux" title="limitation de courant des convertisseurs, butees de l'excitation"><input type="checkbox" id="limiteurs" checked> limiteurs</label>
+      <div class="unites-temporel" title="Toutes les grandeurs de l'onglet en pu (bases du reseau et des equipements) ou en unites SI (kV, MW, Mvar, Hz)"><span class="etiquette-champ">Unites</span>
+        <label><input type="radio" name="unites-temporel" value="pu" checked> pu</label>
+        <label><input type="radio" name="unites-temporel" value="si"> SI</label></div>
       <label class="doux" title="plan de protection type du reseau continu : disjoncteur sur chaque cable (surintensite, 3 ms), blocage des stations sur sous-tension continue (0,8 pu) ou surintensite, decrochage des parcs sur surtension alternative"><input type="checkbox" id="protections-dc"> protections DC</label>
-      <label class="doux" title="Simuler aussi la tension de chaque bus, pour rejouer la simulation sur le schema"><input type="checkbox" id="rejeu-actif" checked> rejeu sur le schema</label>
       <button id="btn-temporel" class="principal">Simuler</button>
       <span id="temporel-etat" class="doux"></span>
     </div>
@@ -339,8 +345,8 @@
       <summary>Scenario a plusieurs perturbations</summary>
       <p class="doux">Coche pour remplacer l'echelon unique ci-dessus. L'integration est
         coupee a chaque date et reprend de l'etat atteint, au lieu de laisser le solveur
-        traverser une marche. La voie lineaire, calculee en forme close, ne suit qu'un
-        echelon : elle est omise des que le scenario en compte plusieurs.</p>
+        traverser une marche. Le modele lineaire, calcule en forme close, ne suit qu'un
+        echelon : il est omis des que le scenario en compte plusieurs.</p>
       <label class="doux"><input type="checkbox" id="scenario-actif"> utiliser le scenario</label>
       <svg id="frise" viewBox="0 0 1000 96" preserveAspectRatio="none" style="width:100%;height:96px;cursor:crosshair"></svg>
       <p class="doux" style="margin:2px 0 8px">Frise : glisser un evenement pour changer son instant,
@@ -350,28 +356,22 @@
       </tr></thead><tbody></tbody></table>
       <button id="btn-ajouter-evt">Ajouter un evenement</button>
     </details>
-    <div class="legende">
-      <span><i style="border-top:2px solid #1f4e79"></i>lineaire</span>
-      <span><i style="border-top:2px dashed #bf2617"></i>non lineaire</span>
-      <span><i style="border-top:2px solid #2a7a4b"></i>mesure</span>
-    </div>
     <div id="basculements" class="doux"></div>
-    <div class="rangee" id="rangee-rejeu" hidden>
-      <div class="carte croissant">
-        <h2>Rejeu sur le schema <span id="rejeu-titre" class="doux"></span></h2>
+    <div class="temporel-espace">
+      <div class="temporel-graphes">
         <div class="formulaire">
-          <button id="btn-rejeu" class="principal">Lecture</button>
-          <input type="range" id="rejeu-t" min="0" max="400" value="0" style="flex:1;min-width:300px">
-          <div><label for="rejeu-duree">Lecture en [s]</label><input type="number" id="rejeu-duree" value="8" min="1" step="1" style="width:60px"></div>
+          <button id="btn-graphe-ajouter" title="Un graphe de plus ; les variables cochees ensuite y vont">Ajouter un graphe</button>
+          <span class="doux">Cocher une variable dans la colonne de droite l'ajoute au graphe actif (encadre) ;
+            cliquer un graphe le rend actif. Trait plein : modele lineaire ; tirets : non lineaire.</span>
         </div>
-        <svg id="schema-rejeu" viewBox="0 0 1000 520" preserveAspectRatio="xMidYMid meet"></svg>
-        <div class="legende"><span>Les bus prennent la couleur de leur tension simulee (voie non
-          lineaire) : rouge en dessous de 0,9 pu, bleu au-dessus de 1,1 pu ; le curseur suit aussi
-          la frise du scenario. Les evenements passes s'affichent au-dessus du schema.</span></div>
-        <div id="rejeu-evts" class="doux"></div>
+        <div id="graphes-temporel"></div>
       </div>
+      <aside class="temporel-variables" id="temporel-variables" aria-label="Variables affichables">
+        <h3>Variables</h3>
+        <input id="var-filtre" placeholder="filtrer (ex. bus5, SM1)" autocomplete="off">
+        <div id="var-liste"></div>
+      </aside>
     </div>
-    <div class="grille-graphes" id="graphes-temporel"></div>
   </section>
 
   <!-- ===================================================== EVENEMENTS -->
@@ -411,6 +411,8 @@
       </div>
       <div class="carte" style="width:400px;flex:none">
         <h2>Relais et simulation</h2>
+        <p class="doux" id="evt-modele">Modele non lineaire, toutes ses non-linearites actives
+          (limitations de courant, saturations, protections), integre par BDF2.</p>
         <label class="case-service" title="Chaque convertisseur des familles cochees a un relais de surtension : la tension a ses bornes depasse le seuil pendant la temporisation -> il declenche. Retombee : sous retombee x seuil, le relais retombe et repart de zero ; vide : relais verrouille des le premier depassement."><input type="checkbox" id="evt-relais" checked> relais de surtension des convertisseurs</label>
         <div class="formulaire" id="evt-reglages-relais">
           <div><label for="evt-vmax">Seuil [pu]</label><input type="number" id="evt-vmax" value="1.10" step="0.01" style="width:70px"></div>
@@ -424,10 +426,6 @@
         <div class="formulaire">
           <div><label for="evt-duree">Duree [s]</label><input type="number" id="evt-duree" value="5" step="1" min="0.1" style="width:64px"></div>
           <div><label for="evt-pas" title="pas fixe de BDF2 ; 1 ms suffit pour des secondes de regulation, un defaut proche demande plus fin">Pas [ms]</label><input type="number" id="evt-pas" value="1" step="0.1" min="0.01" style="width:60px"></div>
-          <div><label for="evt-n">Points</label><input type="number" id="evt-n" value="501" min="11" step="100" style="width:64px"></div>
-          <div><label for="evt-vbas" title="bornes de tension : le temps passe hors de [bas, haut] est compte pour chaque bus">Bornes [pu]</label>
-            <span><input type="number" id="evt-vbas" value="0.9" step="0.01" style="width:58px"> <input type="number" id="evt-vhaut" value="1.1" step="0.01" style="width:58px"></span></div>
-          <label class="case-service"><input type="checkbox" id="evt-limiteurs" checked> limiteurs</label>
           <label class="case-service"><input type="checkbox" id="evt-prot-dc"> protections DC</label>
         </div>
         <div class="formulaire">
@@ -457,7 +455,7 @@
         <svg id="evt-courbes-v" viewBox="0 0 1000 380" preserveAspectRatio="xMidYMid meet"></svg>
         <div class="legende"><span>Cliquer une ligne du tableau ajoute ou retire sa courbe. Traits
           verticaux : evenements du scenario (gris) et declenchements des relais (rouge) ; tirets
-          horizontaux : bornes de tension. Vfin : moyenne sur la derniere fenetre ; V lf : load flow
+          horizontaux : bornes de tension, 0.9 et 1.1 pu. Vfin : moyenne sur la derniere fenetre ; V lf : load flow
           apres les memes ouvertures, le regime vers lequel la simulation doit tendre (aux
           regulations de frequence pres).</span></div>
         <div id="evt-table-bus" class="defile"></div>
@@ -553,98 +551,6 @@
   </section>
 
   <!-- ==================================================== ROBUSTESSE -->
-  <section class="onglet" id="onglet-stabilite">
-    <div class="rangee">
-      <div class="carte croissant">
-        <h2>Continuation d'un parametre <span id="cont-etat" class="doux"></span></h2>
-        <div class="formulaire">
-          <div><label for="cont-element">Element</label><select id="cont-element"></select></div>
-          <div><label for="cont-param">Parametre</label><select id="cont-param"></select></div>
-          <div><label for="cont-de">de</label><input type="number" id="cont-de" step="any" style="width:90px"></div>
-          <div><label for="cont-a">a</label><input type="number" id="cont-a" step="any" style="width:90px"></div>
-          <div><label for="cont-pas">Pas</label><input type="number" id="cont-pas" value="15" min="3" max="100" style="width:60px"></div>
-          <label class="case-service"><input type="checkbox" id="cont-log" checked> logarithmique</label>
-          <label class="case-service" title="Refaire load flow et equilibre a chaque pas (parametre qui deplace le point de fonctionnement)"><input type="checkbox" id="cont-eq"> refaire l'equilibre</label>
-          <button id="btn-cont" class="principal">Suivre les modes</button>
-        </div>
-        <div class="rangee">
-          <div class="croissant">
-            <div class="formulaire"><span class="bornes" id="cont-bornes"></span></div>
-            <svg id="carte-cont" viewBox="0 0 1000 380" preserveAspectRatio="xMidYMid meet"></svg>
-          </div>
-          <div class="croissant">
-            <div class="formulaire"><span class="bornes" id="lieu-bornes"></span></div>
-            <svg id="carte-lieu" viewBox="0 0 1000 380" preserveAspectRatio="xMidYMid meet"></svg>
-          </div>
-        </div>
-        <div class="legende"><span>A gauche, la plus grande partie reelle du spectre en fonction du
-          parametre (au-dessus de zero : instable). A droite, le lieu des modes qui s'approchent le
-          plus de l'axe imaginaire, du clair (debut) au fonce (fin). Les traversees sont raffinees
-          par dichotomie.</span></div>
-        <div id="cont-bifs"></div>
-      </div>
-    </div>
-    <div class="rangee">
-      <div class="carte croissant">
-        <h2>Statismes Vdc-P <span id="stat-etat" class="doux"></span></h2>
-        <div class="formulaire">
-          <div><label for="stat-stations">Stations</label><select id="stat-stations"></select></div>
-          <div><label for="stat-de">k x de</label><input type="number" id="stat-de" value="0.25" step="any" min="0.01" style="width:70px"></div>
-          <div><label for="stat-a">a</label><input type="number" id="stat-a" value="4" step="any" min="0.01" style="width:70px"></div>
-          <div><label for="stat-pas">Pas</label><input type="number" id="stat-pas" value="9" min="3" max="40" style="width:60px"></div>
-          <button id="btn-stat" class="principal">Balayer</button>
-        </div>
-        <div class="rangee">
-          <div class="croissant">
-            <div class="formulaire"><span class="bornes" id="statp-bornes"></span></div>
-            <svg id="carte-statp" viewBox="0 0 1000 380" preserveAspectRatio="xMidYMid meet"></svg>
-          </div>
-          <div class="croissant">
-            <div class="formulaire"><span class="bornes" id="statv-bornes"></span></div>
-            <svg id="carte-statv" viewBox="0 0 1000 380" preserveAspectRatio="xMidYMid meet"></svg>
-          </div>
-        </div>
-        <svg id="carte-statre" viewBox="0 0 1000 260" preserveAspectRatio="xMidYMid meet"></svg>
-        <div class="legende"><span>Le statisme k des stations en mode droop multiplie par un
-          facteur, en echelle logarithmique (a gauche du facteur 1 : plus raide). En haut a gauche,
-          la puissance alternative de chaque convertisseur a port continu (MW, &gt; 0 : injectee dans
-          l'alternatif) : le partage que fixent les statismes. En haut a droite, les tensions des
-          noeuds continus. En bas, la plus grande partie reelle du spectre.</span></div>
-        <div id="stat-bifs"></div>
-      </div>
-    </div>
-    <div class="rangee">
-      <div class="carte croissant">
-        <h2>Boucle mineure (impedances) <span id="imp-etat" class="doux"></span></h2>
-        <div class="formulaire">
-          <div><label for="imp-element">Convertisseur</label><select id="imp-element"></select></div>
-          <div><label for="imp-fmin">f min [Hz]</label><input type="number" id="imp-fmin" value="0.1" step="any" style="width:70px"></div>
-          <div><label for="imp-fmax">f max [Hz]</label><input type="number" id="imp-fmax" value="5000" step="any" style="width:80px"></div>
-          <button id="btn-imp" class="principal">Calculer</button>
-          <label class="case-service" title="Rayon r affiche comme log10(1 + r) : la region du point -1 reste lisible quand les lieux partent loin"><input type="checkbox" id="imp-compresse" checked> echelle compressee</label>
-        </div>
-        <div id="imp-verdict"></div>
-        <div class="rangee">
-          <div class="croissant">
-            <div class="formulaire"><span class="bornes" id="nyq-bornes"></span></div>
-            <svg id="carte-nyquist" viewBox="0 0 1000 420" preserveAspectRatio="xMidYMid meet"></svg>
-          </div>
-          <div class="croissant">
-            <div class="formulaire"><span class="bornes" id="zb-bornes"></span></div>
-            <svg id="carte-zbode" viewBox="0 0 1000 420" preserveAspectRatio="xMidYMid meet"></svg>
-          </div>
-        </div>
-        <div class="legende"><span>Le convertisseur contre le reste du reseau, vu de son bus :
-          gain de boucle Z_reste.Y_conv (GFL) ou Z_conv.Y_reste (GFM). A gauche, les lieux
-          caracteristiques (valeurs propres du gain de boucle) pour f de -f max a f max, et le
-          point -1 : le nombre de tours de det(I+L) autour de l'origine donne, quand la boucle
-          ouverte est stable, le nombre de modes instables. A droite, en fonction de f
-          (logarithmique) : |Z| du reste du reseau et du convertisseur (plus grandes valeurs
-          singulieres, dB) ; en rouge, les bandes ou le convertisseur n'est pas passif.</span></div>
-      </div>
-    </div>
-  </section>
-
   <section class="onglet" id="onglet-robustesse">
     <div class="formulaire">
       <div><label for="rob-frac">Variation [%]</label><input type="number" id="rob-frac" value="10" step="5" min="1" max="50"></div>
@@ -835,15 +741,25 @@
   <!-- ========================================================= EXPORT -->
   <section class="onglet" id="onglet-export">
     <div class="carte">
-      <h2>Reprendre le reseau en Python</h2>
-      <p class="doux">Ce qu'on construit et regle ici se developpe ensuite en code, par un
-        <code>Atelier</code> : l'objet Python qui offre ce que font les onglets, par les memes
-        fonctions -- un T_eig calcule dans un notebook est celui de l'onglet Modes, au bit pres.
-        Enregistrer le reseau <b>Au catalogue</b> permet de le relire par son nom.</p>
+      <h2>Reprendre le reseau en code</h2>
+      <p class="doux">Ce qu'on construit et regle ici se developpe ensuite en code.
+        <b>Python</b> : un <code>Atelier</code>, l'objet qui offre ce que font les onglets, par les
+        memes fonctions -- un T_eig calcule dans un notebook est celui de l'onglet Modes, au bit
+        pres ; enregistrer le reseau <b>Au catalogue</b> permet de le relire par son nom.
+        <b>MATLAB (G2Elin V2)</b> : un script au gabarit de
+        <code>matlab/G2Elin_V2/reseaux_test</code> (parametres de l'etude, description du reseau,
+        construction et load flow, analyse petit-signal), avec les reglages des equipements.</p>
       <div class="formulaire">
+        <div><label for="code-langage">Langage</label>
+          <select id="code-langage">
+            <option value="python">Python (g2egrid)</option>
+            <option value="matlab">MATLAB (G2Elin V2)</option>
+          </select></div>
         <button id="btn-code" class="principal">Produire le script</button>
-        <label class="doux"><input type="checkbox" id="code-catalogue"> relire depuis le catalogue (par son nom)</label>
+        <label class="doux" id="code-catalogue-choix"><input type="checkbox" id="code-catalogue"> relire depuis le catalogue (par son nom)</label>
         <button id="btn-copier-code">Copier</button>
+        <button id="btn-telecharger-code">Telecharger</button>
+        <span id="code-etat" class="doux"></span>
       </div>
       <textarea id="code-python" class="mono code" spellcheck="false"></textarea>
     </div>
@@ -884,49 +800,33 @@
     <div id="eq-latex-sortie"></div>
   </section>
 
-  <!-- ==================================================== BLOCS -->
-  <section class="onglet" id="onglet-blocs">
-    <div class="formulaire">
-      <div><label for="blocs-modele">Modele</label>
-        <select id="blocs-modele"></select></div>
-      <button id="btn-blocs-renommer" type="button">Renommer</button>
-      <button id="btn-blocs-dupliquer" type="button">Dupliquer</button>
-      <button id="btn-blocs-supprimer" type="button">Supprimer</button>
-      <div><label for="blocs-exemple">Nouveau modele, depuis</label>
-        <select id="blocs-exemple"></select></div>
-      <button id="btn-blocs-nouveau" type="button">Creer</button>
-      <button id="btn-blocs-regrouper" type="button" disabled title="Regroupe les blocs selectionnes (Maj+clic, ou rectangle tire sur le fond) en un sous-systeme">Regrouper en sous-systeme</button>
-      <button id="btn-blocs-degrouper" type="button" disabled title="Remet les blocs du sous-systeme selectionne au niveau courant">Degrouper</button>
-      <button id="btn-blocs-enregistrer" type="button" title="Range ce modele dans la bibliotheque, partagee entre les reseaux">Enregistrer dans la bibliotheque</button>
-      <button id="btn-blocs-biblio" type="button" title="Liste des modeles de la bibliotheque : ouvrir ou supprimer">Ouvrir depuis la bibliotheque</button>
-      <button id="btn-blocs-convertir" type="button">Voir en equations</button>
-      <button id="btn-blocs-compiler" type="button" class="primaire">Compiler en equations</button>
-      <button id="btn-blocs-poser" type="button" title="Poser un element de ce modele sur un bus du reseau">Poser sur le reseau</button>
-    </div>
-    <div id="blocs-biblio" class="carte blocs-biblio" hidden></div>
-    <p id="blocs-vide" class="doux">Aucun modele dans ce reseau : en creer un depuis un exemple.</p>
-    <div id="blocs-eq-modele" class="carte eq-modele" hidden></div>
-    <div id="blocs-espace" class="blocs-espace">
-      <div id="blocs-palette" class="blocs-palette"></div>
-      <div class="blocs-centre">
-        <nav id="blocs-ariane" class="blocs-ariane" aria-label="Niveau affiche"></nav>
-        <svg id="blocs-svg" viewBox="0 0 1000 560" preserveAspectRatio="xMinYMin meet"></svg>
+  <!-- ====================================================== CATALOGUE -->
+  <section class="onglet" id="onglet-catalogue">
+    <div class="rangee">
+      <div class="carte cat-creation">
+        <h2>Creer un equipement</h2>
+        <p class="doux">Un equipement du catalogue est un fichier JSON : ses parametres, ses
+          consignes, ses equations, ses ports et son comportement au load flow. Il part d'un modele
+          natif (ou d'un exemple), se modifie ici (« Modifier ») et se pose sur le reseau comme les
+          autres equipements.</p>
         <div class="formulaire">
-          <span id="blocs-etat" class="doux"></span>
-          <label><input type="checkbox" id="blocs-latex"> LaTeX</label>
+          <div><label for="cat-nom">Nom</label><input id="cat-nom" placeholder="ex. mon_gfm" autocomplete="off" style="width:150px"></div>
+          <div class="cat-natif-ligne"><label for="cat-natif">A partir de</label><select id="cat-natif"></select></div>
+          <button id="btn-cat-creer" class="principal">Creer</button>
         </div>
-        <div id="blocs-equations"></div>
+        <div id="cat-etat" class="doux"></div>
       </div>
-      <div class="blocs-droite">
-        <div class="carte"><h2>Bloc</h2><div id="blocs-proprietes"></div></div>
-        <div class="carte"><h2>Parametres du modele <span>reglables par bus dans PARAMS_PAR_BUS</span></h2><div id="blocs-parametres"></div></div>
-        <div class="carte doux blocs-aide">
-          Deux <b>sorties</b> vers le reseau : P et Q (puissance injectee, base Sb) ou id et iq (courant injecte).
-          Exactement deux <b>consignes</b>, calees au load flow sur la puissance du bus de l'element.
-          Les <b>entrees</b> lisent la tension (vd, vq, V) et la frequence (w) du bus.
-        </div>
+      <div class="carte croissant">
+        <h2>Equipements du catalogue <span class="doux">partages entre les reseaux</span></h2>
+        <div id="cat-liste"></div>
+        <p class="doux">« Modifier » ouvre l'equipement ci-dessous : ses equations et ses
+          parametres, ou son JSON ; « Enregistrer dans la bibliotheque » range ses modifications.
+          « Poser sur le reseau » : cliquer ensuite un bus dans l'onglet Reseau -- l'equipement s'y
+          raccorde sur son propre bus, derriere un transformateur. La palette de l'onglet Reseau les
+          propose aussi.</p>
       </div>
     </div>
+    <div id="cat-edition" class="carte eq-modele" hidden></div>
   </section>
 
   <!-- ==================================================== DOCUMENTATION -->
@@ -957,7 +857,8 @@
 <script src="/web/i18n_en.js"></script>
 <script src="/web/app.js"></script>
 <script src="/web/fiche.js"></script>
-<script src="/web/blocs.js"></script>
+<script src="/web/modeles.js"></script>
 <script src="/web/equations.js"></script>
+<script src="/web/catalogue.js"></script>
 </body>
 </html>

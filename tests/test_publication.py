@@ -7,8 +7,9 @@ Elle est GENEREE depuis ``g2egrid/`` par ``developpement/publier_g2egrid.py`` :
   developpement gardent leur nom ;
 * un fichier enregistre sous l'un des deux noms de l'outil se lit sous
   l'autre ;
-* ``g2egrid/`` est A JOUR : apres un changement dans ce qui est publie, il se
-  regenere (ce test le dit, avec la commande).
+* ``g2egrid/`` est la version STABLE : elle ne suit pas chaque changement
+  de ``g2egrid/`` ; au moment d'une publication, ``G2EGRID_PUBLICATION=1``
+  verifie qu'elle a bien ete regeneree.
 
 Dans la version publiee elle-meme, le generateur n'est pas distribue : ces
 tests s'y sautent.
@@ -18,6 +19,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import pathlib
 
 import pytest
@@ -92,6 +94,16 @@ def test_les_deux_marques_de_format_se_lisent():
 
 
 def test_la_version_publiee_est_a_jour(pub, tmp_path):
+    """g2egrid/ est la version STABLE : elle ne suit pas chaque changement de
+    python/. Ce controle ne vaut qu'au moment d'une publication ::
+
+        G2EGRID_PUBLICATION=1 uv run pytest tests/test_publication.py
+    """
+    if not os.environ.get("G2EGRID_PUBLICATION"):
+        pytest.skip(
+            "g2egrid/ est la version stable : verifier qu'elle est a jour avec "
+            "G2EGRID_PUBLICATION=1, au moment d'une publication"
+        )
     if not pub.SORTIE.is_dir():
         pytest.skip("g2egrid/ n'a pas encore ete genere")
     pub.construire(tmp_path / NEUF)
@@ -116,3 +128,27 @@ def test_la_version_publiee_ne_contient_que_l_outil(pub, tmp_path):
     for f in (racine / NEUF).rglob("*.py"):
         assert f"import {ANCIEN}" not in f.read_text(encoding="utf-8"), f
     assert bilan["fichiers"] > 300
+
+
+def test_un_seul_numero_de_version():
+    """Le numero de version est le meme partout : projet, paquet, API,
+    citation, README et premiere entree du journal des versions."""
+    import re
+    import tomllib
+
+    import g2egrid_api.app as appli
+
+    projet = tomllib.loads((PYTHON / "pyproject.toml").read_text())["project"]
+    v = projet["version"]
+    paquet = importlib.import_module(ANCIEN)
+    assert paquet.__version__ == v
+    assert appli.app.version == v
+    publication = PYTHON / "developpement" / "publication"
+    cff = (publication / "CITATION.cff").read_text(encoding="utf-8")
+    assert re.search(r"^version: (\S+)$", cff, re.M).group(1) == v
+    readme = (publication / "README.md").read_text(encoding="utf-8")
+    assert f"version = {{{v}}}" in readme
+    journal = (publication / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert re.search(r"^## (\S+) ", journal, re.M).group(1) == v
+    verrou = (PYTHON / "uv.lock").read_text(encoding="utf-8")
+    assert f'name = "{ANCIEN}"\nversion = "{v}"' in verrou

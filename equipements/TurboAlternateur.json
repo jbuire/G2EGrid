@@ -1,0 +1,49 @@
+{
+ "genre": "equipement",
+ "nom": "TurboAlternateur",
+ "titre": "Turbo-alternateur a ligne d'arbre multi-masses",
+ "description": "Machine synchrone dont la masse unique du rotor est remplacee par une chaine de masses reliees par des troncons d'arbre elastiques : le modele a masses concentrees des etudes de resonance sous-synchrone (IEEE First Benchmark Model) et de fatigue des lignes d'arbre. L'electrique est celui de SynchronousMachine. Ce fichier est un GABARIT : une masse et un troncon types, deplies pour chaque topologie de ligne (g2egrid.elements.lignes_arbre) ; {m} est le nom d'une masse, {t} celui d'un troncon, {dw} l'ecart de vitesse de la masse (Dwr pour l'alternateur), {dw_aval} celui de la masse suivante, {couple} le couple recu de l'amont moins celui transmis a l'aval. Le couple moteur Pm se repartit entre les etages selon les fractions F (Cm = F.Pm/(w_ref + kCm.Dw)) ; les couples des troncons C_{t} sont des sorties.",
+ "classe": {
+  "herite": "SynchronousMachine",
+  "catalogue": false,
+  "gabarit": "ligne_arbre"
+ },
+ "ligne_arbre": {
+  "parametres_modele": ["kCm"],
+  "reglages": [
+   {"nom": "kCm", "expr": "0.0", "si_absent": true}
+  ],
+  "masse": {
+   "parametres": ["H_{m}", "D_{m}", "F_{m}"],
+   "definitions": [{"nom": "Cm_{m}", "expr": "F_{m}*Pm/(kCm*{dw} + w_ref)"}],
+   "etat": {"nom": "Dw_{m}", "derivee": "(Cm_{m} + {couple} - D_{m}*{dw})/(2*H_{m})"},
+   "initialisation": [{"nom": "Dw_{m}", "expr": "0.0"}]
+  },
+  "alternateur": {"derivee": "({couple} - Ce - KD*Dwr)/(2*H)"},
+  "troncon": {
+   "parametres": ["K_{t}", "Dm_{t}"],
+   "definitions": [{"nom": "C_{t}", "expr": "K_{t}*d_{t} + Dm_{t}*({dw} - {dw_aval})"}],
+   "etat": {"nom": "d_{t}", "derivee": "wb*({dw} - {dw_aval})"},
+   "sortie": {"nom": "C_{t}", "expr": "C_{t}"},
+   "apport_alternateur": "Ce*-1.0",
+   "apport_masse": "F_{m}*Pm/w0",
+   "initialisation": [
+    {"nom": "cumul", "expr": "cumul + {apport}"},
+    {"nom": "d_{t}", "expr": "cumul/K_{t}"}
+   ]
+  },
+  "couple": "({amont} - {aval})"
+ },
+ "descriptions": {
+  "kCm": {"fr": "dependance du couple moteur a la vitesse : 0 couple constant, 1 Cm = Pm/w", "en": "speed dependence of the driving torque: 0 constant torque, 1 Cm = Pm/w"},
+  "H_{m}": {"fr": "inertie de la masse {m} [s]", "en": "inertia of mass {m} [s]"},
+  "D_{m}": {"fr": "amortissement propre de la masse {m} [pu]", "en": "own damping of mass {m} [pu]"},
+  "F_{m}": {"fr": "fraction du couple moteur portee par la masse {m}", "en": "fraction of the driving torque carried by mass {m}"},
+  "K_{t}": {"fr": "raideur du troncon {t} [pu de couple par rad electrique]", "en": "stiffness of section {t} [pu torque per electrical rad]"},
+  "Dm_{t}": {"fr": "amortissement mutuel du troncon {t} [pu]", "en": "mutual damping of section {t} [pu]"},
+  "Dw_{m}": {"fr": "ecart de vitesse de la masse {m} [pu]", "en": "speed deviation of mass {m} [pu]"},
+  "d_{t}": {"fr": "torsion du troncon {t} [rad electriques]", "en": "twist of section {t} [electrical rad]"},
+  "C_{t}": {"fr": "couple transmis par le troncon {t} [pu]", "en": "torque transmitted by section {t} [pu]"},
+  "Cm_{m}": {"fr": "couple moteur de la masse {m} [pu]", "en": "driving torque of mass {m} [pu]"}
+ }
+}

@@ -1,0 +1,35 @@
+{
+ "genre": "equipement",
+ "nom": "ChargeDC_R",
+ "titre": "Charge continue resistive",
+ "description": "Charge continue resistive : i = v/R, sans aucun etat. Le seul element continu purement algebrique : sa sortie est une fonction explicite de son entree.",
+ "classe": {
+  "constructeur": {"bus": ["bus"], "arguments": ["R"]},
+  "attributs_classe": {"passif": true, "model_name": "ChargeDC_R"}
+ },
+ "reglages": [
+  {"erreur": "{nom}: R = {R} ; resistance de charge non physique", "si": "float(R) <= 0.0"}
+ ],
+ "parametres_modele": ["R"],
+ "ports": [
+  {"nom": "t", "type": "DC"}
+ ],
+ "consignes": [],
+ "etats": [],
+ "algebriques": [],
+ "definitions": [
+  {"nom": "i_app", "expr": "v_t/R"}
+ ],
+ "sorties": [
+  {"nom": "i_t", "expr": "-i_app"},
+  {"nom": "p", "expr": "v_t*i_app"}
+ ],
+ "initialisation": [],
+ "load_flow": "charge",
+ "descriptions": {
+  "i_app": {"fr": "courant appele par la charge [pu]", "en": "current drawn by the load [pu]"},
+  "R": {"fr": "resistance de la charge continue [pu]", "en": "DC load resistance [pu]"},
+  "i_t": {"fr": "courant injecte au noeud continu (cote t) [pu]", "en": "current injected into the DC node (side t) [pu]"},
+  "p": {"fr": "puissance active (mesure) [pu]", "en": "active power (measurement) [pu]"}
+ }
+}

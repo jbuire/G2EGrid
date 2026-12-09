@@ -26,7 +26,7 @@ L'outil existe en trois générations, qui doivent produire la même matrice $\b
 |:---|:---|:---|
 | V1 | MATLAB procédural : fonctions `symSG`, `symGFM`, `symGFL`, `symIB`, `symLine`, `symNode`, `symLoad`, assemblage par `assoc_matrices`. Dossiers `Functions/` et `Symbolic/`. | la référence |
 | V2 | MATLAB orienté objet : une classe par équipement, une classe `Network` qui construit le réseau depuis des tables, calcule le load flow et assemble le modèle. Génération automatique du modèle Simulink. | doit suivre V1 |
-| Python | paquet `g2egrid` : éléments déclaratifs dont les équations sont écrites une seule fois en calcul symbolique, compilées en fonctions numériques, puis assemblées par la même méthode que V2. | doit suivre V1 |
+| Python (G2Egrid) | paquet `g2egrid` : éléments déclaratifs dont les équations sont écrites une seule fois en calcul symbolique, compilées en fonctions numériques, puis assemblées par la même méthode que V2 ; chaque équipement est un fichier JSON (`g2egrid/equipements/`) que le chargeur change en classe. | doit suivre V1 |
 :::
 
 La version V1 fait foi. Ses fichiers `Functions/` et `Symbolic/` ne sont jamais modifiés ; V2 et Python sont alignés sur elle. Le chapitre {ref}`ch-validation` montre que les trois versions produisent aujourd'hui la même matrice $\bm{A}$, coefficient par coefficient, sur les réseaux élémentaires de référence.

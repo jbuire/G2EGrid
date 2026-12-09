@@ -1,0 +1,63 @@
+{
+ "genre": "equipement",
+ "nom": "ChargeACPref",
+ "titre": "Charge alternative pilotee en puissance (centre de donnees)",
+ "description": "Charge alternative a puissance constante, pilotee par p_ref (pu systeme, entree ABSOLUE, pas un echelon) sous un facteur de puissance donne par q_ref : la charge informatique d'un centre de donnees. Hors p_ref/q_ref c'est exactement un PLoad (courant filtre Tf, impedance constante sous Vbt). p_ref se pilote par une courbe de charge.",
+ "classe": {
+  "herite": "PLoad"
+ },
+ "consignes": ["p_ref", "q_ref"],
+ "etats": [
+  {"nom": "i_d", "derivee": "(i_ref_d - i_d)/Tf"},
+  {"nom": "i_q", "derivee": "(i_ref_q - i_q)/Tf"}
+ ],
+ "algebriques": [],
+ "definitions": [
+  {"nom": "P_dem", "expr": "p_ref"},
+  {"nom": "Q_dem", "expr": "q_ref"},
+  {"nom": "v2", "expr": "vd_t**2 + vq_t**2"},
+  {"nom": "i_libre_d", "expr": "1.0*(P_dem*vd_t + Q_dem*vq_t)/v2"},
+  {"nom": "i_libre_q", "expr": "1.0*(P_dem*vq_t - Q_dem*vd_t)/v2"},
+  {"nom": "kz", "expr": "1.0/Vbt**2"},
+  {"nom": "i_ref_d", "expr": "(1 - mode_bt)*i_libre_d + mode_bt*kz*(P_dem*vd_t + Q_dem*vq_t)"},
+  {"nom": "i_ref_q", "expr": "(1 - mode_bt)*i_libre_q + mode_bt*kz*(P_dem*vq_t - Q_dem*vd_t)"}
+ ],
+ "sorties": [
+  {"nom": "id_t", "expr": "-i_d"},
+  {"nom": "iq_t", "expr": "-i_q"},
+  {"nom": "p", "expr": "vd_t*i_d + vq_t*i_q"},
+  {"nom": "q", "expr": "vq_t*i_d - vd_t*i_q"}
+ ],
+ "initialisation": [
+  {"erreur": "{nom}: tension nulle au bus {bus}", "si": "abs(V_t) < 1e-9"},
+  {"recale": "V0", "expr": "abs(V_t)"},
+  {"nom": "courant", "expr": "conj(complex(P, Q)/V_t)"},
+  {"nom": "i_d", "expr": "real(courant)"},
+  {"nom": "i_q", "expr": "imag(courant)"},
+  {"nom": "p_ref", "expr": "P"},
+  {"nom": "q_ref", "expr": "Q"}
+ ],
+ "load_flow": {
+  "type": "charge",
+  "P": "P0",
+  "Q": "Q0"
+ },
+ "descriptions": {
+  "P_dem": {"fr": "puissance active demandee : la consigne p_ref [pu]", "en": "demanded active power: the setpoint p_ref [pu]"},
+  "Q_dem": {"fr": "puissance reactive demandee : la consigne q_ref [pu]", "en": "demanded reactive power: the setpoint q_ref [pu]"},
+  "v2": {"fr": "carre du module de la tension du bus [pu]", "en": "squared magnitude of the bus voltage [pu]"},
+  "i_libre_d": {"fr": "courant de consigne en fonctionnement libre, axe D [pu]", "en": "current setpoint in free operation, D axis [pu]"},
+  "i_libre_q": {"fr": "courant de consigne en fonctionnement libre, axe Q [pu]", "en": "current setpoint in free operation, Q axis [pu]"},
+  "kz": {"fr": "admittance de repli sous Vbt, par unite de puissance", "en": "fallback admittance below Vbt, per unit of power"},
+  "i_ref_d": {"fr": "courant de consigne, axe D [pu]", "en": "current setpoint, D axis [pu]"},
+  "i_ref_q": {"fr": "courant de consigne, axe Q [pu]", "en": "current setpoint, Q axis [pu]"},
+  "p_ref": {"fr": "consigne de puissance active [pu]", "en": "active power setpoint [pu]"},
+  "q_ref": {"fr": "consigne de puissance reactive [pu]", "en": "reactive power setpoint [pu]"},
+  "i_d": {"fr": "courant appele par la charge, axe D [pu]", "en": "current drawn by the load, D axis [pu]"},
+  "i_q": {"fr": "courant appele par la charge, axe Q [pu]", "en": "current drawn by the load, Q axis [pu]"},
+  "id_t": {"fr": "courant injecte au bus (cote t), axe D, pu base reseau", "en": "current injected into the bus (side t), D axis, pu network base"},
+  "iq_t": {"fr": "courant injecte au bus (cote t), axe Q, pu base reseau", "en": "current injected into the bus (side t), Q axis, pu network base"},
+  "p": {"fr": "puissance active consommee [pu]", "en": "active power consumed [pu]"},
+  "q": {"fr": "puissance reactive consommee [pu]", "en": "reactive power consumed [pu]"}
+ }
+}

@@ -27,12 +27,16 @@ from __future__ import annotations
 
 import warnings
 
+import g2egrid.catalogue as cat
 import numpy as np
 import pytest
+from g2egrid.limites import DepassementLimite
+from g2egrid.modal import modes
+from g2egrid.sensibilites import sensibilites
+from g2egrid.tables import assembler
 from scipy.optimize import brentq, root
 
-import g2egrid.catalogue as cat
-from g2egrid.elements.gfm import (
+from g2egrid.elements import (
     GFM1,
     GFM2,
     GFM3,
@@ -41,10 +45,6 @@ from g2egrid.elements.gfm import (
     GFMMatching,
 )
 from g2egrid.elements.limiteurs import depassement_vi, kRv_dimensionne
-from g2egrid.limites import DepassementLimite
-from g2egrid.modal import modes
-from g2egrid.sensibilites import sensibilites
-from g2egrid.tables import assembler
 from g2egrid.temporel import Manoeuvre, ModeleNonLineaire
 
 TOUTES = ("T_GFM1s", "T_GFM2s", "T_GFM3s", "T_GFM4s")

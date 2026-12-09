@@ -1,0 +1,49 @@
+{
+ "genre": "equipement",
+ "nom": "SourceDC",
+ "titre": "Source continue (f.e.m. derriere R-L)",
+ "description": "Source continue : f.e.m. constante derriere R-L, di/dt = (wb/X).(E_ref - v_t - R.i). L'analogue continu du bus infini, et l'equivalent exact de la boucle de courant continu des GFM3/GFM4 (R = 1/Kpdc, X = wb.Tdc/Kpdc, E = vdc_ref + p_ref/(Kpdc.vdc_ref)).",
+ "classe": {
+  "constructeur": {"bus": ["bus"], "options": {"R": 0.001, "X": 0.01, "wb": 314.1592653589793, "E": 1.0, "Sn": null, "Sb": null}},
+  "attributs": {"E": "float(E)", "Sn": "None if aucun(Sn) else float(Sn)", "Sb": "None if aucun(Sb) else float(Sb)"}
+ },
+ "reglages": [
+  {"erreur": "{nom}: R = {R} ; une f.e.m. sans resistance serie laisse son courant indetermine a l'equilibre", "si": "float(R) <= 0.0"},
+  {"nom": "kS", "expr": "1.0 if (aucun(Sn) or aucun(Sb)) else Sn/Sb"}
+ ],
+ "parametres_modele": ["R", "X", "kS", "wb"],
+ "ports": [
+  {"nom": "t", "type": "DC"}
+ ],
+ "consignes": ["E_ref"],
+ "calage": {"calees": [], "recalees": {"E_ref": 1.0}},
+ "etats": [
+  {"nom": "i", "derivee": "(wb/X)*(E_ref - v_t - R*i)"}
+ ],
+ "algebriques": [],
+ "definitions": [
+  {"nom": "iT", "expr": "kS*i"}
+ ],
+ "sorties": [
+  {"nom": "i_t", "expr": "iT"},
+  {"nom": "P", "expr": "v_t*iT"},
+  {"nom": "Vt", "expr": "v_t"}
+ ],
+ "initialisation": [
+  {"nom": "v", "expr": "float(real(V_t))"},
+  {"nom": "i", "expr": "(E - v)/R"},
+  {"nom": "E_ref", "expr": "E"}
+ ],
+ "load_flow": "Vdc",
+ "descriptions": {
+  "iT": {"fr": "courant injecte au noeud, pu base reseau", "en": "current injected into the node, pu network base"},
+  "R": {"fr": "resistance interne de la source continue [pu]", "en": "internal resistance of the DC source [pu]"},
+  "X": {"fr": "reactance wb.L de la source continue [pu]", "en": "wb.L reactance of the DC source [pu]"},
+  "kS": {"fr": "rapport des puissances Sn/Sb : base de l'equipement vers base du reseau", "en": "power ratio Sn/Sb: from equipment base to network base"},
+  "wb": {"fr": "pulsation de base du reseau, 2.pi.f0 [rad/s]", "en": "base angular frequency of the network, 2.pi.f0 [rad/s]"},
+  "E_ref": {"fr": "f.e.m. de la source continue [pu]", "en": "e.m.f. of the DC source [pu]"},
+  "i": {"fr": "courant de la source continue [pu]", "en": "DC source current [pu]"},
+  "i_t": {"fr": "courant injecte au noeud continu (cote t) [pu]", "en": "current injected into the DC node (side t) [pu]"},
+  "Vt": {"fr": "module de la tension aux bornes [pu]", "en": "terminal voltage magnitude [pu]"}
+ }
+}

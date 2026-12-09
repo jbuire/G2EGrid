@@ -1,0 +1,87 @@
+{
+ "genre": "equipement",
+ "nom": "PLoad",
+ "titre": "Charge a puissance constante",
+ "description": "Charge a puissance constante : S = P + jQ quelle que soit la tension, courant filtre au premier ordre (Tf), echelons dp, dq. Sous Vbt (0,7 pu), elle devient l'impedance qui appelle la meme puissance a Vbt (mode discret mode_bt, retour au-dessus de Vbt.(1 + HYSTERESIS)). Pendant MATLAB : AdvancedLoad en mode 'P'.",
+ "classe": {
+  "famille": "charge_courant",
+  "constructeur": {"bus": ["bus"], "arguments": ["P", "Q"], "options": {"Tf": 0.01}},
+  "attributs": {"P": "float(P)", "Q": "float(Q)"},
+  "attributs_classe": {"passif": true}
+ },
+ "reglages": [
+  {"nom": "P0", "expr": "float(P)"},
+  {"nom": "Q0", "expr": "float(Q)"},
+  {"nom": "V0", "expr": "1.0"},
+  {"nom": "mode_bt", "expr": "0.0"},
+  {"nom": "Vbt", "expr": "0.7"}
+ ],
+ "parametres_modele": ["P0", "Q0", "V0", "Tf", "mode_bt", "Vbt"],
+ "ports": [
+  {"nom": "t", "type": "AC"}
+ ],
+ "consignes": ["dp", "dq"],
+ "etats": [
+  {"nom": "i_d", "derivee": "(i_ref_d - i_d)/Tf"},
+  {"nom": "i_q", "derivee": "(i_ref_q - i_q)/Tf"}
+ ],
+ "algebriques": [],
+ "definitions": [
+  {"nom": "P_dem", "expr": "P0 + dp"},
+  {"nom": "Q_dem", "expr": "Q0 + dq"},
+  {"nom": "v2", "expr": "vd_t**2 + vq_t**2"},
+  {"nom": "i_libre_d", "expr": "1.0*(P_dem*vd_t + Q_dem*vq_t)/v2"},
+  {"nom": "i_libre_q", "expr": "1.0*(P_dem*vq_t - Q_dem*vd_t)/v2"},
+  {"nom": "kz", "expr": "1.0/Vbt**2"},
+  {"nom": "i_ref_d", "expr": "(1 - mode_bt)*i_libre_d + mode_bt*kz*(P_dem*vd_t + Q_dem*vq_t)"},
+  {"nom": "i_ref_q", "expr": "(1 - mode_bt)*i_libre_q + mode_bt*kz*(P_dem*vq_t - Q_dem*vd_t)"}
+ ],
+ "sorties": [
+  {"nom": "id_t", "expr": "-i_d"},
+  {"nom": "iq_t", "expr": "-i_q"},
+  {"nom": "p", "expr": "vd_t*i_d + vq_t*i_q"},
+  {"nom": "q", "expr": "vq_t*i_d - vd_t*i_q"}
+ ],
+ "initialisation": [
+  {"erreur": "{nom}: tension nulle au bus {bus}", "si": "abs(V_t) < 1e-9"},
+  {"recale": "V0", "expr": "abs(V_t)"},
+  {"nom": "courant", "expr": "conj(complex(P, Q)/V_t)"},
+  {"nom": "i_d", "expr": "real(courant)"},
+  {"nom": "i_q", "expr": "imag(courant)"},
+  {"nom": "dp", "expr": "0.0"},
+  {"nom": "dq", "expr": "0.0"}
+ ],
+ "gardes": [
+  {"mode": "mode_bt", "libre": [{"g": "Vbt - hypot(vd_t, vq_t)", "apres": 1.0, "sens": 1}], "actif": [{"g": "hypot(vd_t, vq_t) - Vbt*(1 + HYSTERESIS)", "apres": 0.0, "sens": 1}]}
+ ],
+ "injection_programmee": "-complex(P, Q)",
+ "load_flow": {
+  "type": "charge",
+  "P": "P0",
+  "Q": "Q0"
+ },
+ "descriptions": {
+  "P_dem": {"fr": "puissance active demandee : nominale plus echelon [pu]", "en": "demanded active power: rated plus step [pu]"},
+  "Q_dem": {"fr": "puissance reactive demandee : nominale plus echelon [pu]", "en": "demanded reactive power: rated plus step [pu]"},
+  "v2": {"fr": "carre du module de la tension du bus [pu]", "en": "squared magnitude of the bus voltage [pu]"},
+  "i_libre_d": {"fr": "courant de consigne en fonctionnement libre, axe D [pu]", "en": "current setpoint in free operation, D axis [pu]"},
+  "i_libre_q": {"fr": "courant de consigne en fonctionnement libre, axe Q [pu]", "en": "current setpoint in free operation, Q axis [pu]"},
+  "kz": {"fr": "admittance de repli sous Vbt, par unite de puissance", "en": "fallback admittance below Vbt, per unit of power"},
+  "i_ref_d": {"fr": "courant de consigne, axe D [pu]", "en": "current setpoint, D axis [pu]"},
+  "i_ref_q": {"fr": "courant de consigne, axe Q [pu]", "en": "current setpoint, Q axis [pu]"},
+  "P0": {"fr": "puissance active nominale consommee [pu]", "en": "rated active power consumed [pu]"},
+  "Q0": {"fr": "puissance reactive nominale consommee [pu]", "en": "rated reactive power consumed [pu]"},
+  "V0": {"fr": "tension du load flow, recalee au point de fonctionnement [pu]", "en": "load flow voltage, set at the operating point [pu]"},
+  "Tf": {"fr": "constante de temps du courant appele [s]", "en": "time constant of the drawn current [s]"},
+  "mode_bt": {"fr": "drapeau de sous-tension : la charge devient une impedance (0 en petit signal)", "en": "undervoltage flag: the load becomes an impedance (0 in small signal)"},
+  "Vbt": {"fr": "seuil de sous-tension sous lequel la charge devient une impedance [pu]", "en": "undervoltage threshold below which the load becomes an impedance [pu]"},
+  "dp": {"fr": "echelon de puissance active demande [pu]", "en": "requested active power step [pu]"},
+  "dq": {"fr": "echelon de puissance reactive demande [pu]", "en": "requested reactive power step [pu]"},
+  "i_d": {"fr": "courant appele par la charge, axe D [pu]", "en": "current drawn by the load, D axis [pu]"},
+  "i_q": {"fr": "courant appele par la charge, axe Q [pu]", "en": "current drawn by the load, Q axis [pu]"},
+  "id_t": {"fr": "courant injecte au bus (cote t), axe D, pu base reseau", "en": "current injected into the bus (side t), D axis, pu network base"},
+  "iq_t": {"fr": "courant injecte au bus (cote t), axe Q, pu base reseau", "en": "current injected into the bus (side t), Q axis, pu network base"},
+  "p": {"fr": "puissance active consommee [pu]", "en": "active power consumed [pu]"},
+  "q": {"fr": "puissance reactive consommee [pu]", "en": "reactive power consumed [pu]"}
+ }
+}

@@ -5,8 +5,8 @@ Deux familles de tests, comme pour FR-051 :
 * ceux qui tournent contre un serveur SIMULE (``page.route`` sur
   ``/api/equations/*``, qui suit le contrat du cahier des charges) : ils
   eprouvent l'interface seule -- liste, filtres, edition sur place, section de
-  la fiche et des proprietes, passage entre equations et blocs, annuler /
-  retablir, messages d'erreur -- et passent contre n'importe quel serveur ;
+  la fiche et des proprietes, editeur du catalogue, annuler / retablir,
+  messages d'erreur -- et passent contre n'importe quel serveur ;
 * ceux du critere 8 contre le VRAI serveur (modifier dans l'onglet, relancer
   l'analyse modale, annuler ; fiche d'un GFM ; ajouter un etat ; revenir au
   natif) : ils se SAUTENT tant que le serveur n'a pas les routes.
@@ -183,10 +183,6 @@ class FauxServeur:
             return {"lignes": self._lignes(t)}
         if chemin == "verifier":
             return {"ok": True, "equations": []}
-        if chemin == "depuis_schema":
-            return {"modele": _modele_gfl1()}
-        if chemin == "vers_blocs":
-            return {"schema": {"nom": "x", "parametres": {}, "blocs": [], "liens": []}}
         table, index = corps["table"], corps["index"]
         if table not in ("T_GFL1s", "T_Blocs"):
             raise ValueError("cet element n'a pas d'equations modifiables")
@@ -200,7 +196,6 @@ class FauxServeur:
             if table == "T_Blocs":
                 origine = m.get("origine") or {}
                 rep["natif"] = origine.get("element")
-                rep["schema_bloc"] = False
             return rep
         if chemin == "parametre":
             if table != "T_Blocs":
@@ -272,6 +267,13 @@ def _confirmer(page):
     """La confirmation « fonctionnement libre » d'une conversion native -> modele."""
     page.locator('[data-confirmation="gardes"]').wait_for()
     page.click('[data-action="confirmer-gardes"]')
+
+
+def _ouvrir(sec):
+    """Ouvre la section d'equations si elle est fermee : l'interface se
+    souvient de son etat d'un equipement a l'autre, un clic la refermerait."""
+    if sec.get_attribute("open") is None:
+        sec.locator("summary").first.click()
 
 
 def _ecrire_et_valider(page, cellule, texte, confirmer=False):
@@ -376,8 +378,8 @@ def test_edition_sur_place_echap_annule_entree_ecrit_annuler_rend(page, faux):
 
 
 def test_conversion_native_avertit_fonctionnement_libre(page, faux):
-    """Remplacer un natif par un modele (equations ou blocs) avertit que les
-    gardes (limitation de courant, saturation de tension) ne sont pas reprises ;
+    """Remplacer un natif par son modele a equations avertit que les gardes
+    (limitation de courant, saturation de tension) ne sont pas reprises ;
     Annuler, Echap et le fond laissent l'element natif et n'appellent pas le serveur."""
     _onglet_equations(page)
     cellule = _expr(page, "GFL1_1", "M_pll")
@@ -402,16 +404,11 @@ def test_conversion_native_avertit_fonctionnement_libre(page, faux):
     boite.wait_for()
     page.keyboard.press("Escape")
     assert boite.count() == 0 and not [j for j in faux.journal if j[0] == "modifier"]
-    # « Remplacer par son modele a blocs » : meme avertissement, avant tout appel
-    page.evaluate("ouvrirFiche('T_GFL1s', 0)")
-    page.wait_for_selector('#fiche [data-action="remplacer-par-blocs"]', timeout=30000)
-    page.click('#fiche [data-action="remplacer-par-blocs"]')
+    # le fond annule de meme
+    cellule.locator("input.eq-champ").press("Enter")
     boite.wait_for()
-    assert (
-        "modele a blocs" in boite.inner_text()
-        and "limitation de courant" in boite.inner_text()
-    )
-    page.click('[data-action="annuler-gardes"]')
+    page.mouse.click(5, 5)
+    assert boite.count() == 0 and not [j for j in faux.journal if j[0] == "modifier"]
     assert page.evaluate("E.tables.T_GFL1s.length") == 1
     assert not page.evaluate("(E.tables.T_Blocs || []).length")
 
@@ -527,13 +524,9 @@ def test_section_equations_fiche_et_proprietes(page, faux):
     assert (
         sec.locator('[data-action="revenir-natif"]').count() == 0
     )  # natif : rien a rendre
-    # les parametres d'un natif : lus, pas modifiables ici
-    par = sec.locator("[data-section-parametres]")
-    assert "(2)" in par.locator("summary").inner_text()
-    par.locator("summary").click()
-    assert par.locator("input").count() == 0
-    assert "Kipll = 1200" in par.locator('[data-parametre="Kipll"]').inner_text()
-    assert "Reglages" in par.inner_text()
+    # les parametres ne sont plus dans la section Equations : la fiche et
+    # les proprietes ont leur propre section Parametres
+    assert sec.locator("[data-section-parametres]").count() == 0
     # modifier sur place
     cellule = sec.locator('tr[data-variable="M_pll"] td.eq-expr')
     cellule.click()
@@ -584,29 +577,8 @@ def test_section_equations_fiche_et_proprietes(page, faux):
     page.wait_for_function(
         "![...document.querySelectorAll('#inspecteur tr.eq-ligne')].some(r => r.dataset.variable === 'x_test')"
     )
-    # un parametre du modele converti se modifie sur place : le serveur l'ecrit
-    sec = page.locator('#inspecteur [data-section-equations="inspecteur"]')
-    champ = sec.locator('[data-section-parametres] input[data-parametre="Kipll"]')
-    champ.wait_for()  # la section des parametres est restee ouverte
-    assert champ.input_value() == "1200"
-    champ.fill("2400")
-    champ.press("Enter")
-    page.wait_for_function("E.tables.MODELES_BLOCS.GFL1_1.parametres.Kipll === 2400")
-    envoi = [c for n, c in faux.journal if n == "parametre"][-1]
-    assert set(envoi) == {"tables", "table", "index", "nom", "valeur"}
-    assert (envoi["table"], envoi["nom"], envoi["valeur"]) == ("T_Blocs", "Kipll", 2400)
-    # un refus du serveur rend la valeur et dit pourquoi
-    sec = page.locator('#inspecteur [data-section-equations="inspecteur"]')
-    champ = sec.locator('[data-section-parametres] input[data-parametre="Kppll"]')
-    champ.wait_for()
-    faux.refus = "Kppll = 0 : division par zero"
-    champ.fill("0")
-    champ.press("Enter")
-    sec.locator(".eq-param-erreur").wait_for()
-    assert "division par zero" in sec.locator(".eq-param-erreur").inner_text()
-    assert champ.input_value() == "60"
-    assert page.evaluate("E.tables.MODELES_BLOCS.GFL1_1.parametres.Kppll") == 60
     # revenir au modele natif : c'est le SERVEUR qui rend la ligne d'origine
+    sec = page.locator('#inspecteur [data-section-equations="inspecteur"]')
     page.wait_for_timeout(700)
     sec.locator('[data-action="revenir-natif"]').click()
     page.wait_for_function(
@@ -721,48 +693,55 @@ def test_section_equations_de_la_fiche_modifie_et_valide(page, faux):
     assert page.locator("#fiche").is_visible()  # Echap n'a ferme que le champ
 
 
-def test_modele_a_equations_dans_l_onglet_blocs(page, faux):
-    """Un modele a equations ouvert dans l'onglet Blocs : panneau d'equations
-    (au lieu du dessin), correction verifiee par le serveur, passage en blocs."""
+def test_modele_a_equations_dans_l_editeur_du_catalogue(page, faux):
+    """Un equipement ouvert dans l'editeur du catalogue (sous la liste) : ses
+    equations et ses parametres se corrigent, chaque correction verifiee a
+    blanc par le serveur (/verifier) avant d'etre gardee ; la vue JSON
+    s'applique de meme, et un JSON illisible est refuse sans rien changer.
+    Rien n'est range dans la bibliotheque avant « Enregistrer »."""
+    page.click('nav button[data-onglet="catalogue"]')
     page.evaluate(
-        """m => { E.tables.MODELES_BLOCS = {GFL1_mod: m}; ouvrirModeleBlocs('GFL1_mod'); modifie(); }""",
+        """m => { CAT.edition = {nom: 'GFL1_mod', modele: m, vue: 'equations',
+            modifie: false}; rendreEdition(); }""",
         _modele_gfl1(),
     )
-    page.wait_for_timeout(700)
-    page.click('nav button[data-onglet="blocs"]')
-    page.wait_for_selector("#blocs-eq-modele tr.eq-ligne")
-    assert page.locator("#blocs-espace").is_hidden()
-    assert page.inner_text("#btn-blocs-convertir") == "Convertir en blocs"
-    # correction verifiee a blanc par /verifier
-    cellule = page.locator('#blocs-eq-modele tr[data-variable="M_pll"] td.eq-expr')
+    ed = page.locator("#cat-edition")
+    ed.locator("tr.eq-ligne").first.wait_for()
+    cellule = ed.locator('tr[data-variable="M_pll"] td.eq-expr')
     cellule.click()
     cellule.locator("input.eq-champ").fill("3*Kipll*vq")
     cellule.locator("input.eq-champ").press("Enter")
-    page.wait_for_function(
-        "E.tables.MODELES_BLOCS.GFL1_mod.etats[1].derivee === '3*Kipll*vq'"
-    )
+    page.wait_for_function("CAT.edition.modele.etats[1].derivee === '3*Kipll*vq'")
+    assert page.evaluate("CAT.edition.modifie") is True
+    assert "non enregistre" in ed.locator("h2").inner_text()
     assert any(n == "verifier" and "modele" in c for n, c in faux.journal)
     # un parametre du modele : verifie a blanc lui aussi, puis garde
-    par = page.locator("#blocs-eq-modele [data-section-parametres]")
-    par.locator("summary").click()
-    champ = par.locator('input[data-parametre="Kppll"]')
+    champ = ed.locator('[data-section-parametres] input[data-parametre="Kppll"]')
     champ.fill("75")
     champ.press("Enter")
-    page.wait_for_function("E.tables.MODELES_BLOCS.GFL1_mod.parametres.Kppll === 75")
+    page.wait_for_function("CAT.edition.modele.parametres.Kppll === 75")
     verif = [c for n, c in faux.journal if n == "verifier"][-1]
     assert verif["modele"]["parametres"]["Kppll"] == 75
-    # compiler : la compilation a blanc
-    page.click("#btn-blocs-compiler")
-    page.wait_for_selector("#blocs-eq-modele .eq-verif.ok")
-    # le passage en blocs cree un nouveau modele, ouvert comme schema-bloc
-    page.click("#btn-blocs-convertir")
-    page.wait_for_function("B.modele === 'GFL1_mod_blocs'")
-    assert page.locator("#blocs-eq-modele").is_hidden()
-    assert page.locator("#blocs-espace").is_visible()
-    assert page.inner_text("#btn-blocs-convertir") == "Voir en equations"
-    assert "GFL1_mod" in page.evaluate(
-        "Object.keys(E.tables.MODELES_BLOCS)"
-    )  # l'original reste
+    # la vue JSON : le fichier tel qu'il sera enregistre
+    ed.locator('[data-action="vue-json"]').click()
+    zone = ed.locator("textarea.cat-json")
+    m = json.loads(zone.input_value())
+    assert m["parametres"]["Kppll"] == 75
+    assert m["etats"][1]["derivee"] == "3*Kipll*vq"
+    m["parametres"]["Kppll"] = 80
+    zone.fill(json.dumps(m))
+    n_verif = len([1 for n, _c in faux.journal if n == "verifier"])
+    ed.locator('[data-action="appliquer-json"]').click()
+    page.wait_for_function("CAT.edition.modele.parametres.Kppll === 80")
+    assert len([1 for n, _c in faux.journal if n == "verifier"]) == n_verif + 1
+    # un JSON illisible : refuse, message visible, le modele ne change pas
+    zone = ed.locator("textarea.cat-json")
+    zone.fill("{pas du json")
+    ed.locator('[data-action="appliquer-json"]').click()
+    ed.locator(".pb.erreur").wait_for()
+    assert page.evaluate("CAT.edition.modele.parametres.Kppll") == 80
+    # rien n'a ete range dans la bibliotheque
+    assert not [1 for n, _c in faux.journal if "bibliotheque" in n]
 
 
 # ------------------------------------------------- contre le vrai serveur
@@ -875,13 +854,14 @@ def _tensions(page) -> list[float]:
     return [b["V"] for b in d["bus"]]
 
 
-def test_charge_remplacee_par_blocs_garde_le_load_flow_et_revient(page):
+def test_charge_convertie_garde_le_load_flow_et_revient(page):
     """Le defaut trouve par l'audit, de bout en bout contre le vrai serveur :
-    « Remplacer par son modele a blocs » sur une charge de ``T_Loads`` retirait
-    sa ligne dans le navigateur SANS reporter sa puissance a son bus (la charge
-    sortait du load flow), et « Revenir au modele natif » posait une ligne par
-    defaut. Le serveur fait les deux : le load flow ne bouge pas, et le retour
-    rend les tables de depart, a l'identique."""
+    convertir une charge de ``T_Loads`` en modele a equations retirait sa
+    ligne SANS reporter sa puissance a son bus (la charge sortait du load
+    flow), et « Revenir au modele natif » posait une ligne par defaut. Le
+    serveur fait les deux : une equation modifiee dans les proprietes de la
+    charge la convertit sans deplacer le load flow, et le retour rend les
+    tables de depart, a l'identique."""
     _charger(page, "cigre_b4", _nav.B4)
     if not _serveur_fr052(page):
         pytest.skip("le serveur n'a pas encore les routes de FR-052")
@@ -890,10 +870,15 @@ def test_charge_remplacee_par_blocs_garde_le_load_flow_et_revient(page):
     v0 = _tensions(page)
     i = page.evaluate("E.tables.T_Loads.length") - 1  # la charge seule a son bus
     ligne = page.evaluate(f"E.tables.T_Loads[{i}]")
-    page.evaluate(f"ouvrirFiche('T_Loads', {i})")
-    page.wait_for_selector('#fiche [data-action="remplacer-par-blocs"]', timeout=60000)
-    page.click('#fiche [data-action="remplacer-par-blocs"]')
-    _confirmer(page)
+    page.click('nav button[data-onglet="constructeur"]')
+    page.evaluate(f"selectionner('T_Loads', {i})")
+    sec = page.locator('#inspecteur [data-section-equations="inspecteur"]')
+    sec.wait_for(timeout=60000)
+    _ouvrir(sec)
+    etat = sec.locator('tr.eq-ligne[data-genre="etat"]').first
+    etat.wait_for(timeout=60000)
+    cellule = etat.locator("td.eq-expr")
+    _ecrire_et_valider(page, cellule, f"2*({cellule.inner_text()})", confirmer=True)
     page.wait_for_function("(E.tables.T_Blocs || []).length === 1", timeout=60000)
     assert page.evaluate("E.tables.T_Loads.length") == i
     modele = page.evaluate("E.tables.T_Blocs[0][2]")
@@ -907,7 +892,7 @@ def test_charge_remplacee_par_blocs_garde_le_load_flow_et_revient(page):
     page.evaluate("selectionner('T_Blocs', 0)")
     sec = page.locator('#inspecteur [data-section-equations="inspecteur"]')
     sec.wait_for()
-    sec.locator("summary").first.click()
+    _ouvrir(sec)
     sec.locator('[data-action="revenir-natif"]').wait_for(timeout=60000)
     page.wait_for_timeout(700)
     sec.locator('[data-action="revenir-natif"]').click()
@@ -916,3 +901,64 @@ def test_charge_remplacee_par_blocs_garde_le_load_flow_et_revient(page):
     if not apres.get("MODELES_BLOCS"):
         apres.pop("MODELES_BLOCS", None)  # vide ou absent : la meme chose
     assert apres == json.loads(avant)
+
+
+def _sans_vides(d: dict) -> dict:
+    """Un reglage vide ou absent : la meme chose."""
+    return {k: v for k, v in d.items() if v not in ({}, [], None)}
+
+
+def test_equipement_a_port_continu_modifie_sur_place_puis_natif(page):
+    """Un GFM3DC (raccorde au reseau continu) se modifie depuis sa fiche, SUR
+    PLACE : l'avertissement le dit, sa ligne reste dans T_GFM3s (bus continu,
+    mode de la station), ses equations vont dans EQUATIONS_PAR_ELEMENT ; une
+    deuxieme modification ne redemande rien ; « Revenir au modele natif »
+    rend les tables de depart."""
+    _charger(page, "cigre_b4", _nav.B4)
+    if not _serveur_fr052(page):
+        pytest.skip("le serveur n'a pas encore les routes de FR-052")
+    page.wait_for_timeout(700)
+    avant = json.loads(page.evaluate("JSON.stringify(E.tables)"))
+    page.evaluate("ouvrirFiche('T_GFM3s', 0)")
+    sec = page.locator('#fiche [data-section-equations="fiche"]')
+    sec.locator("tr.eq-ligne").first.wait_for(timeout=120000)
+    assert "Equations natives de" in sec.locator(".eq-resume").inner_text()
+    assert sec.locator('[data-action="revenir-natif"]').count() == 0
+    # un etat natif ne se retire pas : pas de bouton ; un signal de la fiche si
+    assert sec.locator('[data-supprimer="pm"]').count() == 0
+    assert sec.locator('[data-supprimer="p_e"]').count() == 1
+    cellule = sec.locator('tr[data-genre="etat"][data-variable="pm"] td.eq-expr')
+    exp = cellule.inner_text()
+    cellule.click()
+    cellule.locator("input.eq-champ").fill(f"2*({exp})")
+    cellule.locator("input.eq-champ").press("Enter")
+    boite = page.locator('[data-confirmation="gardes"]')
+    boite.wait_for()
+    assert "sur place" in boite.inner_text()
+    page.click('[data-action="confirmer-gardes"]')
+    page.wait_for_function(
+        "Object.keys(E.tables.EQUATIONS_PAR_ELEMENT || {}).length === 1",
+        timeout=120000,
+    )
+    assert page.evaluate("E.ficheRef.table") == "T_GFM3s"
+    assert page.evaluate("E.tables.T_GFM3s") == avant["T_GFM3s"]
+    assert not page.evaluate("(E.tables.T_Blocs || []).length")
+    sec.locator('[data-action="revenir-natif"]').wait_for(timeout=120000)
+    assert "Equations modifiees de" in sec.locator(".eq-resume").inner_text()
+    # deja modifie : la deuxieme ecriture part sans confirmation
+    cellule = sec.locator('tr[data-genre="etat"][data-variable="qm"] td.eq-expr')
+    exp = cellule.inner_text()
+    cellule.click()
+    cellule.locator("input.eq-champ").fill(f"2*({exp})")
+    cellule.locator("input.eq-champ").press("Enter")
+    page.wait_for_function(
+        "JSON.stringify(Object.values(E.tables.EQUATIONS_PAR_ELEMENT)[0].etats)"
+        ".includes('2*(wf_q')",
+        timeout=120000,
+    )
+    assert boite.count() == 0
+    page.wait_for_timeout(700)
+    sec.locator('[data-action="revenir-natif"]').click()
+    page.wait_for_function("!E.tables.EQUATIONS_PAR_ELEMENT", timeout=120000)
+    apres = json.loads(page.evaluate("JSON.stringify(E.tables)"))
+    assert _sans_vides(apres) == _sans_vides(avant)

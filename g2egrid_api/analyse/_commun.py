@@ -8,10 +8,10 @@ import hashlib
 import json
 from dataclasses import dataclass
 from typing import Any
+
 from g2egrid.reseau.network import Network
 from g2egrid.reseau.tables import Tables, tables_vers_json
 from g2egrid.temporel import ModeleNonLineaire
-
 
 #: En dessous de cette pulsation [rad/s], un mode est tenu pour le mode de
 #: JAUGE et non pour un mode physique. Un reseau sans bus infini n'a pas de
@@ -78,7 +78,7 @@ EQUIPEMENTS: dict[str, dict[str, Any]] = {
     },
     "Blocs": {
         "table": "T_Blocs",
-        "titre": "Element decrit par un schema-bloc (onglet Blocs)",
+        "titre": "Equipement decrit en JSON (catalogue d'equipements)",
         "couleur": "#7a3e9d",
     },
 }
@@ -182,7 +182,7 @@ GROUPES_DYNAMIQUES: dict[str, list[dict]] = {
 }
 
 
-_CACHE: dict[str, "Assemble"] = {}
+_CACHE: dict[str, Assemble] = {}
 
 
 _CACHE_MAX = 8

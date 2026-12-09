@@ -40,7 +40,7 @@ se calcule, s'enregistre comme n'importe quel réseau du catalogue.
 **Ce qui est repris** : bus, lignes, transformateurs à deux enroulements (prises
 comprises), charges, shunts, unités et consignes. **La dynamique ne l'est pas** :
 aucun de ces formats ne la porte (PSS/E la met dans un `.dyr`, dont les modèles
-ne sont pas ceux de g2egrid). Les unités prennent les réglages par défaut du
+ne sont pas ceux de G2Egrid). Les unités prennent les réglages par défaut du
 catalogue ; `unites=` choisit leur table (machines synchrones par défaut), et
 pour pandapower `sgen=` celle des générateurs statiques (GFL à puissance imposée
 par défaut). Ce qui n'a pas d'équivalent (déphaseur, transformateur à trois

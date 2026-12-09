@@ -5,7 +5,7 @@ pas garde exactement le sens qu'il avait.
 
 ## La topologie d'un câble continu
 
-Un réseau continu de g2egrid est décrit par un conducteur ÉQUIVALENT, à la
+Un réseau continu de G2Egrid est décrit par un conducteur ÉQUIVALENT, à la
 tension pôle à pôle de ses nœuds. Les fiches de câble, elles, donnent des
 paramètres PAR PÔLE. Deux colonnes optionnelles de `T_LinesDC`, en fin de
 ligne, font le passage :

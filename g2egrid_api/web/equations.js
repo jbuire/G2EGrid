@@ -7,7 +7,8 @@
    * la section Equations de la fiche et des proprietes d'un equipement : la
      meme liste restreinte a l'equipement, avec « Ajouter un etat »,
      « Ajouter une variable » et « Revenir au modele natif » ;
-   * le panneau d'un modele a equations dans l'onglet Blocs.
+   * le panneau de modification d'un equipement de l'onglet Catalogue
+     (catalogue.js), qui en reprend la table et les parametres.
 
    Ce fichier ne calcule rien : le serveur (/api/equations/...) convertit,
    verifie et ecrit. Toute modification revient dans E.tables par
@@ -26,9 +27,6 @@ const ROUTES_EQ = {
   parametre: "/api/equations/parametre",
   revenir: "/api/equations/revenir",
   verifier: "/api/equations/verifier",
-  // passages entre l'onglet Blocs et les equations
-  depuisSchema: "/api/equations/depuis_schema",
-  versBlocs: "/api/equations/vers_blocs",
 };
 
 const Q = {
@@ -40,14 +38,15 @@ const Q = {
   latex: false, // affichage LaTeX plutot que texte
   limite: 300, // lignes affichees (une liste de grand reseau est longue)
   ouvert: { fiche: true, inspecteur: false }, // section Equations repliee ou non
-  params: { fiche: false, inspecteur: false }, // parametres du modele : replies ou non, par section
-  paramsModele: false, // de meme pour le modele a equations de l'onglet Blocs
   sections: new Set(), // les sections vivantes (fiche, proprietes), a redessiner
   chargement: 0,
 };
 
 /** Les tables dont un equipement a des equations modifiables (port alternatif). */
 const TABLES_EQUATIONS = /^T_(SMs|GFM\ds|GFL\ds|IBs|Loads|Blocs)$/;
+/** Les tables dont les elements ont des equations, a modifier ou a lire :
+ *  toutes celles qui portent un element dynamique. */
+const TABLES_AVEC_EQUATIONS = /^(Y_DER|T_\w+)$/;
 
 const NOMS_RESERVES = ["wb", "kS", "vd", "vq", "V", "w", "theta_g"];
 
@@ -58,7 +57,7 @@ const GENRES_EQ = {
 };
 
 // ----------------------------------------------------------------- appels
-/** Un appel POST aux routes /api/equations : comme ``appelBlocs``, mais les
+/** Un appel POST aux routes /api/equations : comme ``api()``, mais les
  *  messages disent quoi corriger (route absente, expression refusee). */
 async function appelEquations(chemin, corps) {
   let r;
@@ -99,8 +98,11 @@ function appliquerTablesEquations(nouvelles) {
   const t = { ...nouvelles };
   delete t.SIMPLIFICATIONS; // celles de l'onglet restent les seules
   // le serveur n'ecrit pas un MODELES_BLOCS vide : sans cela, le modele d'un
-  // equipement rendu a son etat natif resterait dans le reseau
+  // equipement rendu a son etat natif resterait dans le reseau ; de meme pour
+  // les equations modifiees sur place et les parametres propres
   if (!t.MODELES_BLOCS) delete E.tables.MODELES_BLOCS;
+  if (!t.EQUATIONS_PAR_ELEMENT) delete E.tables.EQUATIONS_PAR_ELEMENT;
+  if (!t.PARAMS_PAR_ELEMENT) delete E.tables.PARAMS_PAR_ELEMENT;
   Object.assign(E.tables, t);
   E.tables.nom = nom;
 }
@@ -154,8 +156,8 @@ const TEXTE_GARDES =
   "de tension du modele natif (gardes) ne sont pas reprises. L'element ne se limitera plus en " +
   "simulation temporelle. L'operation reste annulable (Ctrl+Z).";
 
-/** Demande confirmation avant de remplacer un equipement natif par un modele
- *  (blocs ou equations) : rend une promesse (true : on continue). Boite
+/** Demande confirmation avant de remplacer un equipement natif par son modele
+ *  a equations : rend une promesse (true : on continue). Boite
  *  construite par el(), sans innerHTML ; Echap et le fond annulent. */
 function confirmerFonctionnementLibre(quoi) {
   return new Promise((resolve) => {
@@ -207,15 +209,27 @@ function appliquerEcriture(d, ref) {
   return nouvelle;
 }
 
+/** Le nom de l'equipement de ``ref`` dans le reseau (``GFM121``...). */
+function nomEquipement(ref) {
+  const ligne = lignes(ref.table)[ref.index];
+  const noms = ligne && typeof nomsElementLigne === "function" ? nomsElementLigne(ref.table, ligne) : [];
+  return noms[0] || `${ref.table}[${ref.index}]`;
+}
+
 /** Une ecriture (modifier, ajouter, supprimer, parametre) sur l'equipement
  *  ``ref`` : le serveur rend les tables et le modele. Rend la nouvelle
  *  reference de l'equipement (un natif qui devient modele a equations change
- *  de table). Lance l'erreur du serveur telle quelle, les tables intactes. */
-async function ecrireEquation(op, ref, extra) {
+ *  de table). Lance l'erreur du serveur telle quelle, les tables intactes.
+ *  ``opts.enPlace`` : l'equipement se modifie SUR PLACE (port continu,
+ *  reactance shunt...) -- il garde sa ligne ; ``opts.dejaModifie`` : ses
+ *  equations le sont deja (rien a confirmer). */
+async function ecrireEquation(op, ref, extra, opts = {}) {
   if (!E.tables) throw new Error("charger ou creer un reseau d'abord");
   if (!lignes(ref.table)[ref.index]) throw new Error(`${ref.table} n'a pas de ligne ${ref.index}`);
-  if (ref.table !== "T_Blocs" && !(await confirmerFonctionnementLibre(
-    `${ref.table}[${ref.index}] sera remplace par son modele a equations pour appliquer cette modification.`)))
+  const quoi = opts.enPlace
+    ? `Les equations de ${nomEquipement(ref)} seront remplacees sur place par ce modele a equations : l'equipement garde sa ligne, son bus continu et ses parametres.`
+    : `${ref.table}[${ref.index}] sera remplace par son modele a equations pour appliquer cette modification.`;
+  if (ref.table !== "T_Blocs" && !opts.dejaModifie && !(await confirmerFonctionnementLibre(quoi)))
     throw new Error("modification annulee : l'equipement reste natif");
   const d = await appelEquations(ROUTES_EQ[op], { tables: E.tables, table: ref.table, index: ref.index, ...extra });
   return appliquerEcriture(d, ref);
@@ -232,14 +246,20 @@ function suivreReference(ancienne, nouvelle) {
 /** Rend l'equipement de T_Blocs[index] a sa table d'origine. C'est le
  *  SERVEUR qui le fait : le modele garde son origine (la ligne native, la
  *  puissance d'une charge reportee a son bus), y compris dans le fichier du
- *  reseau -- le retour marche donc apres un rechargement, et pour une charge. */
+ *  reseau -- le retour marche donc apres un rechargement, et pour une charge.
+ *  Un equipement modifie SUR PLACE (hors de T_Blocs) retrouve ses equations
+ *  natives, a la meme ligne. */
 async function revenirAuNatif(ref) {
+  if (ref.table !== "T_Blocs") {
+    const d = await appelEquations(ROUTES_EQ.revenir, { tables: E.tables, table: ref.table, index: ref.index });
+    return appliquerEcriture(d, ref);
+  }
   const ligneB = lignes("T_Blocs")[ref.index];
   if (!ligneB) throw new Error("cet equipement n'est plus dans le reseau");
   const nom = ligneB[2];
   const d = await appelEquations(ROUTES_EQ.revenir, { tables: E.tables, table: "T_Blocs", index: ref.index });
   const nouvelle = appliquerEcriture(d, ref);
-  if (typeof B !== "undefined" && B.modele === nom && !modelesBlocs()[nom]) B.modele = null;
+  if (MOD.courant === nom && !modelesReseau()[nom]) MOD.courant = null;
   return nouvelle;
 }
 
@@ -289,7 +309,7 @@ function copierLatex(rows, noeud) {
 }
 
 // ------------------------------------------------------------ la liste (table)
-const CAPTION_EXPR = "Expression f(x, u) : les noms des etats, des variables algebriques, des consignes et des parametres du modele, et les reserves wb, kS (base) et les entrees du reseau vd, vq, V, w, theta_g. Grandeurs en pu.";
+const CAPTION_EXPR = "Expression f(x, u) : les noms des etats, des variables algebriques, des consignes et des parametres du modele, et les reserves wb, kS (base) et les entrees du reseau vd, vq, V, w, theta_g (v_dc : tension d'un port continu). Grandeurs en pu.";
 
 /** Le tableau d'equations. ``opts`` : ``modifier(ligne, expression)`` (promesse,
  *  lance l'erreur a montrer), ``supprimer(ligne)`` (facultatif), ``avecElement``
@@ -303,7 +323,7 @@ function tableEquations(rows, opts = {}) {
   tete.append(
     el("th", { title: "A gauche la variable : pour un etat, sa derivee dx/dt", class: "eq-g" }, "Variable"),
     el("th", { class: "eq-egal" }, ""),
-    el("th", { class: "eq-d", title: CAPTION_EXPR }, "Expression (clic pour modifier)"),
+    el("th", { class: "eq-d", title: CAPTION_EXPR }, opts.modifier ? "Expression (clic pour modifier)" : "Expression"),
   );
   if (opts.supprimer) tete.append(el("th", {}, ""));
   t.append(el("thead", {}, tete));
@@ -346,7 +366,9 @@ function ligneEquation(l, opts) {
   tr.append(td);
   if (opts.supprimer) {
     const sup = el("td", {});
-    if (l.genre !== "sortie" && l.modifiable)
+    // ``opts.retirable`` : un etat natif d'un equipement modifie sur place ne
+    // se retire pas (le serveur le refuserait) -- pas de bouton
+    if (l.genre !== "sortie" && l.modifiable && (!opts.retirable || opts.retirable(l)))
       sup.append(el("button", {
         type: "button", class: "petit eq-supprimer", "data-supprimer": l.variable,
         title: `Supprimer ${l.variable} (refuse si une autre equation s'en sert)`,
@@ -541,7 +563,8 @@ function remplirNomsReseau(rows) {
 }
 
 async function modifierDepuisListe(l, expr) {
-  const nouvelle = await ecrireEquation("modifier", { table: l.table, index: l.index }, { variable: l.variable, expression: expr });
+  const nouvelle = await ecrireEquation("modifier", { table: l.table, index: l.index }, { variable: l.variable, expression: expr },
+    { enPlace: !!l.en_place, dejaModifie: !!l.modifiee });
   etat(`equation de ${l.variable} (${l.element}) modifiee : annulable par Ctrl+Z`);
   await rafraichirEquations(true);
   return nouvelle;
@@ -583,11 +606,10 @@ function installerEquations() {
     Q.latex = ev.target.checked;
     if (Q.lignes) dessinerEquations();
     for (const s of Q.sections) s.dessiner();
-    if (typeof rendreModeleEquations === "function") rendreModeleEquations();
+    if (typeof rendreEdition === "function") rendreEdition();
   });
   $("#eq-copier").addEventListener("click", () => copierLatex(lignesFiltrees(), $("#eq-latex-sortie")));
   $("#eq-actualiser").addEventListener("click", () => rendreEquations(true));
-  $("#btn-blocs-convertir").addEventListener("click", convertirModeleBlocs);
 }
 
 // ----------------------------------------- section d'un equipement (fiche, proprietes)
@@ -599,6 +621,7 @@ function sectionEquations(table, index, cle) {
     class: "avance eq-section", "data-section-equations": cle, open: Q.ouvert[cle] ? "" : null,
   }, el("summary", { title: "Les equations dynamiques dx/dt = f(x, u) de cet equipement ; modifiables sur place" },
     "Equations modifiables (dx/dt = f(x, u))"));
+  const titre = det.querySelector("summary");
   const corps = el("div", { class: "eq-corps" });
   det.append(corps);
   const ctl = { det, ref: { table, index }, modele: null, info: {}, charge: -1, erreur: null };
@@ -611,7 +634,11 @@ function sectionEquations(table, index, cle) {
       const d = await appelEquations(ROUTES_EQ.element, { tables: E.tables, table: ctl.ref.table, index: ctl.ref.index });
       if (!det.isConnected) return;
       ctl.modele = d.modele;
-      ctl.info = { natif: d.natif, schemaBloc: !!d.schema_bloc };
+      ctl.info = {
+        natif: d.natif, lignes: d.lignes || null, pourquoi: d.pourquoi || "",
+        enPlace: !!d.en_place, modifie: !!d.modifie, entrees: d.entrees || null,
+        natives: d.natives || [],
+      };
       ctl.erreur = null;
       ctl.charge = v;
     } catch (err) {
@@ -629,29 +656,52 @@ function sectionEquations(table, index, cle) {
       return;
     }
     const m = ctl.modele;
+    titre.textContent = !m && ctl.info.lignes ? "Equations (dx/dt = f(x, u))" : "Equations modifiables (dx/dt = f(x, u))";
+    if (!m && ctl.info.lignes) {
+      // un noeud, une branche, un element a port continu : ses equations
+      // compilees, a lire, et pourquoi elles ne se modifient pas
+      const rows = ctl.info.lignes;
+      const nbEt = rows.filter((l) => l.genre === "etat").length;
+      corps.append(el("p", { class: "doux eq-resume eq-lecture" },
+        `${nbEt} etat(s), ${rows.length} equation(s), a lire seulement : ${ctl.info.pourquoi}.`));
+      corps.append(tableEquations(rows, {}));
+      const cp = el("button", { type: "button", "data-action": "copier-latex" }, "Copier en LaTeX");
+      const sortieLatex = el("div", {});
+      cp.addEventListener("click", () => copierLatex(rows, sortieLatex));
+      corps.append(el("div", { class: "eq-barre" }, cp), sortieLatex);
+      return;
+    }
     if (!m) return;
-    const natif = ctl.ref.table !== "T_Blocs";
+    // modifie SUR PLACE (port continu, reactance shunt...) : l'equipement garde
+    // sa ligne, ses equations modifiees vont dans EQUATIONS_PAR_ELEMENT
+    const enPlace = !!ctl.info.enPlace;
+    const natif = ctl.ref.table !== "T_Blocs" && !enPlace;
     // ``natif`` rendu par le serveur : le nom de l'equipement natif remplace,
     // null si ce modele n'en remplace aucun (ecrit a la main : pas de retour)
     const origine = ctl.info.natif;
-    const rows = lignesDeModele(m, ctl.ref, true);
+    const rows = lignesDeModele(m, ctl.ref, true, enPlace ? ctl.info.modifie : undefined);
     const nbEt = rows.filter((l) => l.genre === "etat").length;
-    const quoi = ctl.info.schemaBloc ? "Schema-bloc" : "Modele a equations";
+    const quoi = "Modele a equations";
+    const classe = (m.surcharge && m.surcharge.classe) || m.nom || "";
     corps.append(el("p", { class: "doux eq-resume" },
-      natif
+      enPlace
+        ? (ctl.info.modifie
+          ? `Equations modifiees de ${nomEquipement(ctl.ref)} (${classe}) : ${nbEt} etat(s). L'equipement garde sa ligne, son bus continu et ses parametres ; « Revenir au modele natif » rend ses equations natives.`
+          : `Equations natives de ${nomEquipement(ctl.ref)} (${classe}) : ${nbEt} etat(s). Une modification les remplace sur place : l'equipement garde sa ligne, son bus continu et ses parametres ; « Revenir au modele natif » les rend.`)
+        : natif
         ? `Modele natif ${m.nom || ""} ecrit en equations : ${nbEt} etat(s). La premiere modification remplace l'equipement par ce modele a equations (meme bus, meme puissance) ; « Revenir au modele natif » le rend.`
         : `${quoi} ${m.nom || ""} : ${nbEt} etat(s), ${rows.length} equation(s). ` +
           (origine === null
             ? "Ce modele ne remplace aucun equipement natif."
-            : `Il remplace l'equipement natif${origine ? " " + origine : ""} ; « Revenir au modele natif » le rend.`) +
-          (ctl.info.schemaBloc ? " Modifier une equation en fait un modele a equations a part : le dessin reste dans l'onglet Blocs." : "")));
+            : `Il remplace l'equipement natif${origine ? " " + origine : ""} ; « Revenir au modele natif » le rend.`)));
     corps.append(tableEquations(rows, {
       modifier: (l, expr) => ctl.modifier(l, expr),
       supprimer: (l) => ctl.supprimer(l),
+      retirable: enPlace ? (l) => !ctl.info.natives.includes(l.variable) : null,
       noms: "eq-noms-" + cle,
     }));
     const dl = el("datalist", { id: "eq-noms-" + cle });
-    for (const n of nomsDuModele(m)) dl.append(el("option", { value: n }));
+    for (const n of nomsDuModele(m, ctl.info.entrees)) dl.append(el("option", { value: n }));
     corps.append(dl);
     const barre = el("div", { class: "eq-barre" });
     barre.append(
@@ -661,10 +711,12 @@ function sectionEquations(table, index, cle) {
     );
     for (const b of barre.querySelectorAll("button[data-action^=ajouter]"))
       b.addEventListener("click", () => ctl.formulaireAjout(b.dataset.action === "ajouter-etat" ? "etat" : "algebrique"));
-    if (!natif && origine !== null) {
+    if (enPlace ? ctl.info.modifie : !natif && origine !== null) {
       const rev = el("button", {
         type: "button", "data-action": "revenir-natif",
-        title: "L'equipement retrouve sa table d'origine : le modele a equations est retire du reseau",
+        title: enPlace
+          ? "L'equipement retrouve ses equations natives : ses equations modifiees sont retirees du reseau"
+          : "L'equipement retrouve sa table d'origine : le modele a equations est retire du reseau",
       }, "Revenir au modele natif");
       rev.addEventListener("click", () => ctl.revenir());
       barre.append(" ", rev);
@@ -683,38 +735,26 @@ function sectionEquations(table, index, cle) {
     barre.append(" ", cp, " ", el("label", { class: "doux" }, lat, " LaTeX"));
     corps.append(barre);
     corps.append(el("div", { class: "eq-ajout", hidden: "" }));
-    const par = blocParametres(m.parametres, natif
-      ? { ouvert: Q.params[cle], note: "Equipement natif : ses parametres se reglent dans ses proprietes (« Reglages »), il reste alors natif. Ici, en lecture seule." }
-      : { ouvert: Q.params[cle], modifier: (nom, valeur) => ctl.parametre(nom, valeur), note: "Une valeur validee (Entree) est ecrite dans le modele de cet equipement ; annulable par Ctrl+Z." });
-    if (par) {
-      par.addEventListener("toggle", () => {
-        Q.params[cle] = par.open;
-      });
-      corps.append(par);
-    }
     corps.append(el("div", { class: "eq-validation pb", hidden: "" }), sortieLatex);
   };
 
+  /** Ce qu'une ecriture doit savoir : modifie sur place, et deja modifie. */
+  ctl.opts = () => ({ enPlace: !!ctl.info.enPlace, dejaModifie: !!ctl.info.modifie });
+
   ctl.modifier = async (l, expr) => {
-    ctl.ref = await ecrireEquation("modifier", ctl.ref, { variable: l.variable, expression: expr });
+    ctl.ref = await ecrireEquation("modifier", ctl.ref, { variable: l.variable, expression: expr }, ctl.opts());
     etat(`equation de ${l.variable} modifiee : annulable par Ctrl+Z`);
     await rafraichirEquations(true);
   };
 
   ctl.supprimer = async (l) => {
     try {
-      ctl.ref = await ecrireEquation("supprimer", ctl.ref, { variable: l.variable });
+      ctl.ref = await ecrireEquation("supprimer", ctl.ref, { variable: l.variable }, ctl.opts());
       etat(`${l.variable} supprime : annulable par Ctrl+Z`);
       await rafraichirEquations(true);
     } catch (err) {
       montrerErreurSection(corps, `Supprimer ${l.variable} : ${err.message}`);
     }
-  };
-
-  ctl.parametre = async (nom, valeur) => {
-    ctl.ref = await ecrireEquation("parametre", ctl.ref, { nom, valeur });
-    etat(`parametre ${nom} = ${valeur} : annulable par Ctrl+Z`);
-    await rafraichirEquations(true);
   };
 
   ctl.revenir = async () => {
@@ -756,7 +796,7 @@ function sectionEquations(table, index, cle) {
       if (!Number.isNaN(d0)) extra.depart = d0;
       ok.disabled = true;
       try {
-        ctl.ref = await ecrireEquation("ajouter", ctl.ref, extra);
+        ctl.ref = await ecrireEquation("ajouter", ctl.ref, extra, ctl.opts());
         etat(`${etatG ? "etat" : "variable"} ${v} ajoute : annulable par Ctrl+Z`);
         await rafraichirEquations(true);
       } catch (err) {
@@ -795,7 +835,7 @@ function montrerErreurSection(corps, texte) {
  *  ``opts.modifier(nom, valeur)`` (promesse) rend les valeurs modifiables :
  *  une valeur refusee revient, avec la raison du serveur. Sans lui, la liste
  *  est en lecture seule. Rend null s'il n'y a aucun parametre. */
-function blocParametres(parametres, opts = {}) {
+function blocParametresModele(parametres, opts = {}) {
   const noms = Object.keys(parametres || {});
   if (!noms.length) return null;
   const det = el("details", { class: "eq-parametres", "data-section-parametres": "", open: opts.ouvert ? "" : null },
@@ -837,9 +877,14 @@ function blocParametres(parametres, opts = {}) {
 }
 
 /** Les equations d'un modele a equations (``{etats, algebriques, sorties}``)
- *  sous la forme d'une ligne par equation, comme la liste globale. */
-function lignesDeModele(m, ref, modifiable) {
-  const base = { table: ref.table, index: ref.index, modifiable, modifiee: ref.table === "T_Blocs", element: m.nom || "" };
+ *  sous la forme d'une ligne par equation, comme la liste globale.
+ *  ``modifiee`` : l'equipement est-il deja modifie (a defaut : il l'est s'il
+ *  est dans T_Blocs). */
+function lignesDeModele(m, ref, modifiable, modifiee) {
+  const base = {
+    table: ref.table, index: ref.index, modifiable,
+    modifiee: modifiee === undefined ? ref.table === "T_Blocs" : !!modifiee, element: m.nom || "",
+  };
   const rows = [];
   for (const e of m.etats || []) rows.push({ ...base, genre: "etat", variable: e.nom, expression: String(e.derivee) });
   for (const a of m.algebriques || []) {
@@ -850,137 +895,16 @@ function lignesDeModele(m, ref, modifiable) {
   return rows;
 }
 
-function nomsDuModele(m) {
-  const noms = new Set(NOMS_RESERVES);
+/** Les noms qu'une expression du modele peut citer (autocompletion).
+ *  ``entrees`` : celles que le serveur donne pour un equipement modifie sur
+ *  place (``v_dc`` d'un port continu...), a la place des entrees usuelles. */
+function nomsDuModele(m, entrees) {
+  const noms = new Set(entrees ? ["wb", "kS", ...entrees] : NOMS_RESERVES);
   for (const e of m.etats || []) noms.add(e.nom);
   for (const a of m.algebriques || []) noms.add(a.nom);
   for (const c of m.consignes || []) noms.add(typeof c === "string" ? c : c.nom);
   for (const p of Object.keys(m.parametres || {})) noms.add(p);
   return noms;
-}
-
-// ---------------------------------- un modele a equations dans l'onglet Blocs
-/** Le panneau qui remplace le dessin quand le modele ouvert est un modele a
- *  equations : ses equations (modifiables, verifiees par le serveur avant
- *  d'etre gardees) et le passage vers les blocs. */
-function rendreModeleEquations() {
-  const s = typeof schemaCourant === "function" ? schemaCourant() : null;
-  const p = $("#blocs-eq-modele");
-  const btn = $("#btn-blocs-convertir");
-  const eq = !!s && s.genre === "equations";
-  p.hidden = !eq;
-  btn.textContent = eq ? "Convertir en blocs" : "Voir en equations";
-  btn.title = eq
-    ? "Cree un schema-bloc equivalent (nouveau modele) et l'ouvre"
-    : "Cree le modele a equations equivalent (nouveau modele) et l'ouvre : variable a gauche, expression a droite";
-  if (!eq) return;
-  p.textContent = "";
-  const rows = lignesDeModele(s, { table: "MODELES_BLOCS", index: 0 }, true).map((l) => ({ ...l, modifiee: false }));
-  p.append(el("h3", {}, `Modele a equations ${s.nom}`));
-  p.append(el("p", { class: "doux" },
-    "Les equations dx/dt = f(x, u) de ce modele. Une modification est verifiee (analyseur sur, noms connus, compilation) avant d'etre gardee. " +
-    "Les equipements qui utilisent ce modele la suivent."));
-  p.append(tableEquations(rows, { modifier: (l, expr) => modifierModeleEquations(s, l, expr), noms: "eq-noms-modele" }));
-  const par = blocParametres(s.parametres, {
-    ouvert: Q.paramsModele,
-    modifier: (nom, valeur) => modifierParametreModele(s, nom, valeur),
-    note: "Une valeur validee (Entree) est verifiee par une compilation avant d'etre gardee.",
-  });
-  if (par) {
-    par.addEventListener("toggle", () => {
-      Q.paramsModele = par.open;
-    });
-    p.append(par);
-  }
-  const dl = el("datalist", { id: "eq-noms-modele" });
-  for (const n of nomsDuModele(s)) dl.append(el("option", { value: n }));
-  p.append(dl);
-  const cp = el("button", { type: "button", "data-action": "copier-latex" }, "Copier en LaTeX");
-  const sortieLatex = el("div", {});
-  cp.addEventListener("click", () => copierLatex(rows, sortieLatex));
-  p.append(el("div", { class: "eq-barre" }, cp), el("div", { class: "eq-validation pb", hidden: "" }), sortieLatex);
-}
-
-/** Corriger une equation dans le modele lui-meme : le serveur compile une
- *  copie a blanc (/verifier) avant que le modele ne change. */
-async function modifierModeleEquations(s, l, expr) {
-  const copie = structuredClone(s);
-  let trouve = false;
-  if (l.genre === "etat") {
-    const e = (copie.etats || []).find((x) => x.nom === l.variable);
-    if (e) e.derivee = expr, trouve = true;
-  } else if (l.genre === "algebrique") {
-    const a = (copie.algebriques || []).find((x) => x.nom === l.variable);
-    if (a) {
-      if (a.implicite || (a.residu !== undefined && a.expr === undefined)) a.residu = expr;
-      else a.expr = expr;
-      trouve = true;
-    }
-  } else if (copie.sorties && l.variable in copie.sorties) {
-    copie.sorties[l.variable] = expr;
-    trouve = true;
-  }
-  if (!trouve) throw new Error(`${l.variable} n'est plus dans ce modele`);
-  const d = await appelEquations(ROUTES_EQ.verifier, { modele: copie });
-  if (d && d.ok === false) throw new Error(d.message || "modele refuse par la compilation");
-  modelesBlocs()[s.nom] = copie;
-  modifie();
-  rendreModeleEquations();
-  etat(`equation de ${l.variable} modifiee dans le modele ${s.nom} : annulable par Ctrl+Z`);
-}
-
-/** La valeur d'un parametre dans le modele lui-meme (onglet Blocs) : comme
- *  une equation, une copie est compilee a blanc avant que le modele change. */
-async function modifierParametreModele(s, nom, valeur) {
-  const copie = structuredClone(s);
-  if (!copie.parametres || !(nom in copie.parametres)) throw new Error(`${nom} n'est plus un parametre de ce modele`);
-  copie.parametres[nom] = valeur;
-  const d = await appelEquations(ROUTES_EQ.verifier, { modele: copie });
-  if (d && d.ok === false) throw new Error(d.message || "modele refuse par la compilation");
-  modelesBlocs()[s.nom] = copie;
-  modifie();
-  rendreModeleEquations();
-  etat(`parametre ${nom} = ${valeur} dans le modele ${s.nom} : annulable par Ctrl+Z`);
-}
-
-/** « Voir en equations » (schema-bloc) ou « Convertir en blocs » (modele a
- *  equations) : un NOUVEAU modele, le modele d'origine n'est pas touche. */
-async function convertirModeleBlocs() {
-  const s = typeof schemaCourant === "function" ? schemaCourant() : null;
-  if (!s) return etat("aucun modele ouvert", true);
-  const versBlocs = s.genre === "equations";
-  try {
-    const d = versBlocs
-      ? await appelEquations(ROUTES_EQ.versBlocs, { modele: s })
-      : await appelEquations(ROUTES_EQ.depuisSchema, { schema_bloc: s });
-    const nouveau = versBlocs ? d.schema : d.modele;
-    if (!nouveau) throw new Error("reponse du serveur sans modele");
-    nouveau.nom = nomLibre(`${s.nom}_${versBlocs ? "blocs" : "eq"}`);
-    modelesBlocs()[nouveau.nom] = nouveau;
-    ouvrirModeleBlocs(nouveau.nom);
-    modifie();
-    await rendreBlocs();
-    etat(`modele ${nouveau.nom} cree depuis ${s.nom}`);
-  } catch (err) {
-    const m = (versBlocs ? "Conversion en blocs : " : "Passage en equations : ") + err.message;
-    etat(m, true);
-    $("#blocs-etat").textContent = m;
-  }
-}
-
-/** « Compiler » d'un modele a equations : la compilation a blanc du serveur. */
-async function verifierModeleEquations() {
-  const s = schemaCourant();
-  const sortie = $("#blocs-eq-modele");
-  for (const n of sortie.querySelectorAll(".eq-verif")) n.remove();
-  try {
-    const d = await appelEquations(ROUTES_EQ.verifier, { modele: s });
-    const ok = d.ok !== false;
-    sortie.append(el("div", { class: "pb eq-verif " + (ok ? "ok" : "erreur") },
-      ok ? `Modele compile : ${(d.equations || []).length} equation(s).` : d.message || "modele refuse"));
-  } catch (err) {
-    sortie.append(el("div", { class: "pb erreur eq-verif" }, err.message));
-  }
 }
 
 installerEquations();

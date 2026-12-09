@@ -28,10 +28,11 @@ import pytest
 
 fastapi = pytest.importorskip("fastapi")
 
-import g2egrid.catalogue as cat  # noqa: E402
-from g2egrid_api import analyse  # noqa: E402
-from g2egrid_api import app as routes  # noqa: E402
-from g2egrid_api.schemas import CorpsFichier, CorpsReseau  # noqa: E402
+import g2egrid.catalogue as cat
+
+from g2egrid_api import analyse
+from g2egrid_api import app as routes
+from g2egrid_api.schemas import CorpsFichier, CorpsReseau
 
 
 @pytest.fixture
@@ -209,20 +210,28 @@ def test_les_trois_exports_rendent_un_contenu(quoi):
 
 
 def test_l_export_matlab_dit_ce_qu_il_perd():
-    """Les shunts partent en commentaire : l'export doit le DIRE.
+    """Un reglage par bus ne passe pas buildFromMatrices : l'export doit le
+    DIRE.
 
     Un ``.m`` ampute reste executable et decrit pourtant un autre reseau :
-    avaler l'avertissement donnerait un export qui a l'air complet.
+    avaler l'avertissement donnerait un export qui a l'air complet. Les
+    shunts, eux, passent (option 'T_Shunts').
     """
     t = cat.charger("wscc3sm_cigre3")
-    assert t.T_Shunts, "le cas choisi n'a plus de shunt a perdre"
+    assert t.T_Shunts
+    assert analyse.exporter_vers(t, "matlab")["avertissements"] == []
+    t = t.copie(PARAMS_PAR_BUS={1: {"H": 7.5}})
     d = analyse.exporter_vers(t, "matlab")
-    assert d["avertissements"], "des shunts ont ete perdus sans le dire"
+    assert any("PARAMS_PAR_BUS" in a for a in d["avertissements"]), (
+        "un reglage a ete perdu sans le dire"
+    )
 
 
-def test_l_export_matlab_refuse_le_continu():
+def test_l_export_matlab_refuse_le_continu_non_porte():
     with pytest.raises(ValueError, match="continu"):
-        analyse.exporter_vers(cat.charger("hvdc2t"), "matlab")
+        analyse.exporter_vers(cat.charger("cigre_b4"), "matlab")
+    d = analyse.exporter_vers(cat.charger("hvdc2t"), "matlab")
+    assert "'T_VSCs', T_VSCs" in d["contenu"]
 
 
 def test_un_format_d_export_inconnu_est_refuse():
@@ -258,7 +267,7 @@ def test_les_routes_rendent_200_sur_un_reseau_correct(
 
 
 def test_le_continu_vers_matlab_est_une_422():
-    corps = CorpsReseau(tables=analyse.tables_vers_json(cat.charger("hvdc2t")))
+    corps = CorpsReseau(tables=analyse.tables_vers_json(cat.charger("cigre_b4")))
     code, detail = _statut(routes.exporter_vers, "matlab", corps)
     assert code == 422
     assert "continu" in detail

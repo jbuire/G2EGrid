@@ -74,6 +74,8 @@ class CorpsTemporel(CorpsReseau):
     limiteurs: bool = True
     #: le plan de protection type du reseau continu (g2egrid.temporel.protections_dc)
     protections_dc: bool = False
+    #: entrees dont on veut la valeur a chaque instant (equilibre + scenario)
+    consignes: list[str] | None = None
 
 
 class CorpsApresEvenement(CorpsReseau):
@@ -290,43 +292,6 @@ class CorpsFiche(CorpsReseau):
     index: int = Field(ge=0)
 
 
-class CorpsBlocs(BaseModel):
-    """Un schema-bloc a compiler (voir :mod:`g2egrid.elements.blocs`)."""
-
-    schema_bloc: dict = Field(default_factory=dict)
-
-
-class CorpsBlocsRegrouper(CorpsBlocs):
-    """Regrouper des blocs d'un niveau en sous-systeme."""
-
-    ids: list[str] = Field(default_factory=list)
-    nom: str = ""
-    #: identifiants de sous-systemes qui menent au niveau a editer (facultatif :
-    #: l'interface peut aussi envoyer le seul niveau affiche)
-    chemin: list[str] = Field(default_factory=list)
-
-
-class CorpsBlocsDegrouper(CorpsBlocs):
-    """Dissoudre un sous-systeme dans son niveau."""
-
-    id: str = ""
-    chemin: list[str] = Field(default_factory=list)
-
-
-class CorpsBlocsDepuisElement(BaseModel):
-    """L'element de la bibliotheque a ecrire en blocs : une classe native
-    (``classe``, ``parametres``), ou un element d'un reseau (``tables``,
-    ``table``, ``index``) avec ses parametres."""
-
-    classe: str | None = None
-    parametres: dict | None = None
-    detail: str = "blocs"
-    f0: float | None = Field(default=None, gt=0)
-    tables: dict | None = None
-    table: str | None = None
-    index: int | None = Field(default=None, ge=0)
-
-
 class CorpsEquationsElement(CorpsReseau):
     """Un element du reseau : sa ligne (``table``, ``index``) ou son nom
     (``element``, qui leve l'ambiguite d'une ligne de ``Y_DER``)."""
@@ -361,13 +326,9 @@ class CorpsEquationsParametre(CorpsEquationsElement):
     valeur: float = Field(**FINI)
 
 
-class CorpsBlocsRemplacer(CorpsEquationsElement):
-    """Remplacer un element natif par son schema-bloc."""
-
-    detail: str = "blocs"
-
-
 class CorpsEquationsModele(BaseModel):
+    """Un modele d'equipement a equations (JSON)."""
+
     modele: dict = Field(default_factory=dict)
 
 
@@ -381,3 +342,13 @@ class CorpsCourtCircuit(CorpsReseau):
     dynamique: bool = False
     f: float = 1.0
     machine: str = "soustransitoire"
+
+
+class CorpsCatalogueCreer(BaseModel):
+    """Un equipement a creer dans le catalogue (:func:`analyse.catalogue_creer`)."""
+
+    nom: str
+    #: classe native de depart (``GFM1``, ``SynchronousMachine``...) ; vide :
+    #: la source P-Q d'exemple
+    classe: str | None = None
+    f0: float = Field(50.0, gt=0, le=1e4, **FINI)

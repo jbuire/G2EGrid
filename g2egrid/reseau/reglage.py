@@ -93,8 +93,7 @@ def boucles(famille: str, reglages: dict | None = None, f0: float = 50.0) -> lis
         raise ValueError(f"famille {famille!r} : {sorted(BOUCLES)}")
     reglages = dict(reglages or {})
     el = _element(famille, reglages, f0)
-    from g2egrid.elements.gfl import GFL_DEFAULT
-    from g2egrid.elements.gfm import GFM_DEFAULT
+    from g2egrid.elements import GFL_DEFAULT, GFM_DEFAULT
 
     defauts = GFM_DEFAULT if famille == "GFM" else GFL_DEFAULT
     out = []
@@ -129,8 +128,7 @@ def intention_depuis_gains(
     ``{cle_tau: ..., cle_zeta: ...}`` pret a remettre dans les reglages.
     """
     reglages = dict(reglages or {})
-    from g2egrid.elements.gfl import GFL_DEFAULT
-    from g2egrid.elements.gfm import GFM_DEFAULT
+    from g2egrid.elements import GFL_DEFAULT, GFM_DEFAULT
 
     p = {**(GFM_DEFAULT if famille == "GFM" else GFL_DEFAULT), **reglages}
     wb = 2 * math.pi * f0

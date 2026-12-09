@@ -1,0 +1,26 @@
+{
+ "genre": "equations",
+ "nom": "source_pq",
+ "titre": "Source P-Q a courant filtre",
+ "description": "Injecte les puissances P et Q de ses consignes par un courant qui les suit au premier ordre (constante Tf), sans PLL : un suiveur de reseau reduit a l'essentiel. Exemple d'equipement decrit en JSON (docs/guide/equipements_json.md).",
+ "load_flow": "PQ",
+ "parametres": {
+  "Tf": 0.02
+ },
+ "consignes": [
+  {"nom": "P_ref", "calee": true, "description": "consigne de puissance active, calee sur le load flow [pu, base Sn]", "description_en": "active power setpoint, set from the load flow [pu, base Sn]"},
+  {"nom": "Q_ref", "calee": true, "description": "consigne de puissance reactive, calee sur le load flow [pu, base Sn]", "description_en": "reactive power setpoint, set from the load flow [pu, base Sn]"}
+ ],
+ "etats": [
+  {"nom": "i_d", "derivee": "((P_ref*vd + Q_ref*vq)/(vd**2 + vq**2) - i_d)/Tf", "description": "courant injecte, axe D du repere global [pu, base Sn]", "description_en": "injected current, D axis of the global frame [pu, base Sn]"},
+  {"nom": "i_q", "derivee": "((P_ref*vq - Q_ref*vd)/(vd**2 + vq**2) - i_q)/Tf", "description": "courant injecte, axe Q du repere global [pu, base Sn]", "description_en": "injected current, Q axis of the global frame [pu, base Sn]"}
+ ],
+ "algebriques": [],
+ "sorties": {
+  "id": "i_d*kS",
+  "iq": "i_q*kS"
+ },
+ "descriptions": {
+  "Tf": {"fr": "constante de temps du courant [s]", "en": "current time constant [s]"}
+ }
+}

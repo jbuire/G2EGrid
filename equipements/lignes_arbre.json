@@ -1,0 +1,47 @@
+{
+ "genre": "lignes_arbre",
+ "titre": "Lignes d'arbre des turbo-alternateurs",
+ "description": "Les lignes d'arbre NOMMEES, a masses concentrees, que les tables designent par SM_PARAMS[\"arbre\"] (ou PARAMS_PAR_BUS[bus][\"arbre\"]) : la masse unique du rotor d'une machine synchrone devient cette ligne, mise a l'echelle de son inertie H (frequences de torsion conservees en hertz). Une ligne s'ecrit en pu de la machine (H en s, K en pu de couple par radian electrique, D et Dm en pu) ou en grandeurs PHYSIQUES (J en kg.m2, K en N.m/rad mecanique, avec Sn_VA, vitesse_tr_min et f0), converties comme le fait ligne_depuis_physique ; un amortissement absent est proportionnel a l'inertie, D = 4.H/tau_torsion. Les equations de la machine a ligne d'arbre sont dans TurboAlternateur.json.",
+ "tau_torsion": 10.0,
+ "lignes": {
+  "fbm": {
+   "nom": "IEEE First Benchmark Model",
+   "source": "IEEE SSR Working Group, Trans. PAS-96, 1977 : 892,4 MVA, 60 Hz, 3600 tr/min, six masses, fractions du couple moteur 0,30 / 0,26 / 0,22 / 0,22",
+   "f0": 60.0,
+   "unites": "pu",
+   "masses": ["HP", "IP", "LPA", "LPB", "GEN", "EXC"],
+   "generateur": "GEN",
+   "H": [0.092897, 0.155589, 0.85867, 0.884215, 0.868495, 0.0342165],
+   "K": [19.303, 34.929, 52.038, 70.858, 2.822],
+   "Dm": [0.0, 0.0, 0.0, 0.0, 0.0],
+   "F": [0.3, 0.26, 0.22, 0.22, 0.0, 0.0]
+  },
+  "nucleaire_epri": {
+   "nom": "groupe nucleaire 1500 MVA (EPRI 1013460)",
+   "source": "rapport EPRI 1013460 (2006), annexe A : un corps HP et trois corps BP a double flux, chacun en deux masses, puis l'alternateur ; puissance repartie egalement entre les huit demi-corps ; les arbres physiques sont les quatre accouplements entre rotors",
+   "f0": 60.0,
+   "unites": "physiques",
+   "masses": ["HPA", "HPB", "LP1A", "LP1B", "LP2A", "LP2B", "LP3A", "LP3B", "GEN"],
+   "generateur": "GEN",
+   "J": [7335.88, 7057.94, 38515.45, 38544.93, 38544.93, 38574.41, 38574.41, 38603.89, 70832.05],
+   "K": [2484192000.0, 235266000.0, 1883484000.0, 363679200.0, 1883484000.0, 448293600.0, 1883484000.0, 603826800.0],
+   "F": [0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.125, 0.0],
+   "Sn_VA": 1500000000.0,
+   "vitesse_tr_min": 1800.0,
+   "accouplements": ["HPB_LP1A", "LP1B_LP2A", "LP2B_LP3A", "LP3B_GEN"]
+  },
+  "am600": {
+   "nom": "AM600, 600 MWe (Mudau et Field, KNS 2018)",
+   "source": "Mudau et Field, Trans. Korean Nuclear Society, automne 2018, tableau 3 ; 648,6 MW bruts a cos phi 0,9 (720 MVA), 30 % / 70 % du couple moteur pour HP / BP : un ordre de grandeur d'une ligne courte et raide",
+   "f0": 50.0,
+   "unites": "physiques",
+   "masses": ["HP", "LP", "GEN"],
+   "generateur": "GEN",
+   "J": [59042.0, 140625.0, 74864.0],
+   "K": [729000000.0, 1430000000.0],
+   "F": [0.3, 0.7, 0.0],
+   "Sn_VA": 720666666.6666666,
+   "vitesse_tr_min": 1500.0
+  }
+ }
+}

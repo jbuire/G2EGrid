@@ -67,9 +67,7 @@ rempli dans les deux cas.
   franchie au départ : un dépassement est signalé si et seulement si la
   simulation, limiteurs surveillés, commencerait en limitation.
 - **Les familles couvertes** sont celles qui héritent de
-  `LimiteurCourant` : GFM, GFL, MMC, et leurs variantes à port continu. Les
-  limiteurs des schémas-blocs ({doc}`schemas_blocs`) ne sont pas encore
-  vérifiés à l'équilibre.
+  `LimiteurCourant` : GFM, GFL, MMC, et leurs variantes à port continu.
 
 La {doc}`continuation <continuation>` et la {doc}`robustesse <robustesse>`
 marquent leurs points et variantes hors limite ; la validation de l'atelier

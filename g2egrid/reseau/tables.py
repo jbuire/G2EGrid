@@ -36,7 +36,13 @@ LE CONTINU : quatre tables de plus, et aucune colonne cachee.
 ``T_VSCs``      quelle machine de ``T_GFM3s``/``T_GFM4s``/``T_GFL2s`` devient un
                 convertisseur A PORT CONTINU, sur quel noeud, et dans quel mode.
                 La cle est ``BusAC`` : les ``ID`` sont locaux a chaque table,
-                le numero de bus alternatif, lui, est unique.
+                le numero de bus alternatif, lui, est unique. Un element de
+                ``T_Blocs`` dont le modele a un port de chaque genre (un
+                convertisseur decrit en equations) s'y raccorde de meme, ou
+                par la colonne ``BusTo`` de sa ligne ; un modele a un seul
+                port continu a pour ``BusID`` un noeud de ``T_BusDC`` ; un
+                modele a deux ports de meme genre (une branche) relie
+                ``BusID`` (son port ``from``) a ``BusTo`` (son port ``to``).
 
 LA CAPACITE D'UN NOEUD CONTINU EST CALCULEE ICI, comme ``Cbus`` du cote
 alternatif : demi-capacites des cables, plus les ``Cdc_pu`` des convertisseurs
@@ -48,11 +54,13 @@ condensateur, et deux convertisseurs sur un meme noeud y mettent les deux.
 
 from __future__ import annotations
 
+import math
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from typing import Any
 
 from g2egrid.elements import (
+    CDC_STATION_GFL2,
     GFL1,
     GFL2,
     GFL2DC,
@@ -62,7 +70,10 @@ from g2egrid.elements import (
     GFM3DC,
     GFM4,
     GFM4DC,
+    GFM_DC_DEFAULT,
     IB,
+    MMC,
+    MMC_DEFAULT,
     Bus,
     BusDC,
     ChargeDC_P,
@@ -71,21 +82,21 @@ from g2egrid.elements import (
     ILoad,
     Line,
     LineDC,
-    MMC,
     MMCEnergie,
     PLoad,
     ReactanceShunt,
     RLLoad,
     SynchronousMachine,
     SynchronousMachineTR,
-    turbo_alternateur_nomme,
     Transformer,
+    turbo_alternateur_nomme,
 )
 from g2egrid.elements.bus import NOEUDS_DEFAUT, R_CAUSALITE
-from g2egrid.elements.gfl import GFL2_DEFAULT
-from g2egrid.elements.gfm import GFM_DC_DEFAULT
-from g2egrid.elements.mmc import MMC_DEFAULT
-from g2egrid.elements.blocs import classe_element
+from g2egrid.elements.modele import classe_element
+from g2egrid.elements.surcharge import (
+    appliquer_equations_par_element,
+    lire_equations_par_element,
+)
 from g2egrid.noyau.loadflow import DC_P, DC_SLACK
 from g2egrid.reseau.network import Network
 
@@ -155,9 +166,11 @@ TABLES: dict[str, list[str]] = {
     # resistance ("R") constante
     "T_DCDC": ["ID", "BusDC", "Pn_W", "Type", "P_W"],
     "T_LoadsDC": ["ID", "BusDC", "P_W", "Type"],
-    # element decrit par un SCHEMA-BLOC (voir :mod:`g2egrid.elements.blocs`) : ``Modele``
+    # equipement decrit en JSON (voir :mod:`g2egrid.elements.modele`) : ``Modele``
     # est une cle de ``Tables.MODELES_BLOCS`` ; ``Sn_VA`` donne le parametre
-    # reserve ``kS = Sn/Sb`` (une ligne sans elle : ``kS = 1``)
+    # reserve ``kS = Sn/Sb`` (une ligne sans elle : ``kS = 1``) ; un modele a
+    # deux ports a son port ``from`` en ``BusID`` et son port ``to`` en
+    # ``BusTo`` (colonne optionnelle)
     "T_Blocs": ["ID", "BusID", "Modele", "Sn_VA"],
 }
 
@@ -176,6 +189,8 @@ VSC_DC: dict[str, tuple[str, Any]] = {
 #: parallele (voir :func:`cable_dc`).
 COLONNES_OPTIONNELLES: dict[str, list[str]] = {
     "T_LinesDC": ["Config", "Circuits"],
+    # un equipement de T_Blocs a DEUX ports : le bus de son port ``to``
+    "T_Blocs": ["BusTo"],
 }
 
 #: Les configurations d'un cable continu, et ce qu'elles font des parametres
@@ -268,7 +283,7 @@ def _modele_station(reg: dict, bus) -> str:
 CDC_DEFAUT: dict[str, float] = {
     "T_GFM3s": GFM_DC_DEFAULT["Cdc_pu"],
     "T_GFM4s": GFM_DC_DEFAULT["Cdc_pu"],
-    "T_GFL2s": GFL2_DEFAULT["Cdc_pu"],
+    "T_GFL2s": CDC_STATION_GFL2,
 }
 
 
@@ -314,6 +329,24 @@ class Tables:
     #: famille : c'est ce qui permet de regler autrement les convertisseurs de
     #: la distribution et ceux du transport.
     PARAMS_PAR_BUS: dict[int, dict[str, Any]] = field(default_factory=dict)
+    #: parametres propres a UN element, par son NOM (``"SM3"``, ``"L1_4_5"``,
+    #: ``"Load5"``, voir :func:`g2egrid.reseau.noms.noms_element`) :
+    #: ``{nom: {parametre: valeur}}``. Ils s'appliquent apres la construction de
+    #: l'element (:meth:`Element.set_param`) et l'emportent donc sur tout le
+    #: reste -- valeurs par defaut de la classe, reglages de famille et de bus,
+    #: colonnes de la table. Un element absent (ouvert par un disjoncteur,
+    #: retire) est ignore ; un parametre que l'element n'a pas aussi, et
+    #: l'assembleur le signale (``Network.surcharges_ignorees``). C'est ce
+    #: qu'ecrit la fiche d'un element dans l'atelier.
+    PARAMS_PAR_ELEMENT: dict[str, dict[str, float]] = field(default_factory=dict)
+    #: equations dynamiques SURCHARGEES d'un element, par son NOM :
+    #: ``{nom: modele a equations}`` (voir :mod:`g2egrid.elements.surcharge`).
+    #: L'element garde sa ligne de table, son load flow et ses parametres ;
+    #: seules ses equations changent. C'est ce qu'ecrit l'edition des
+    #: equations d'un equipement qui ne passe pas dans ``T_Blocs`` : un
+    #: convertisseur raccorde a un bus continu, un convertisseur DC/DC, une
+    #: charge continue, une reactance shunt.
+    EQUATIONS_PAR_ELEMENT: dict[str, dict[str, Any]] = field(default_factory=dict)
     nom: str = "reseau"
     #: disjoncteurs OUVERTS, en couples ``(table, ID)`` -- voir
     #: :mod:`g2egrid.reseau.disjoncteurs`. Les tables elles-memes restent intactes :
@@ -342,11 +375,11 @@ class Tables:
     #: celui de son type, et tous deux s'ajoutent aux dynamiques de famille
     #: (``..._PARAMS["dynamiques"]``). Voir :func:`appliquer_dynamiques`.
     SIMPLIFICATIONS: dict[str, dict[str, Any]] = field(default_factory=dict)
-    #: les modeles des elements de ``T_Blocs`` : nom -> schema-bloc (le dict
-    #: JSON de :func:`g2egrid.elements.blocs.compiler`)
+    #: les modeles des elements de ``T_Blocs`` : nom -> modele a equations (le
+    #: JSON d'un equipement, voir :func:`g2egrid.elements.modele.compiler`)
     MODELES_BLOCS: dict[str, dict[str, Any]] = field(default_factory=dict)
 
-    def copie(self, **modifs) -> "Tables":
+    def copie(self, **modifs) -> Tables:
         """Copie independante, avec les champs de ``modifs`` remplaces."""
         return replace(deepcopy(self), **modifs)
 
@@ -393,6 +426,12 @@ def tables_vers_json(t: Tables) -> dict:
         d["SIMPLIFICATIONS"] = {k: dict(v) for k, v in t.SIMPLIFICATIONS.items()}
     if t.MODELES_BLOCS:
         d["MODELES_BLOCS"] = deepcopy(t.MODELES_BLOCS)
+    if t.PARAMS_PAR_ELEMENT:
+        d["PARAMS_PAR_ELEMENT"] = {
+            str(k): dict(v) for k, v in t.PARAMS_PAR_ELEMENT.items()
+        }
+    if t.EQUATIONS_PAR_ELEMENT:
+        d["EQUATIONS_PAR_ELEMENT"] = deepcopy(dict(t.EQUATIONS_PAR_ELEMENT))
     return d
 
 
@@ -416,10 +455,52 @@ def tables_depuis_json(d: dict) -> Tables:
             str(k): dict(v) for k, v in (d.get("SIMPLIFICATIONS") or {}).items()
         },
         MODELES_BLOCS=deepcopy(dict(d.get("MODELES_BLOCS") or {})),
+        PARAMS_PAR_ELEMENT=lire_params_par_element(d.get("PARAMS_PAR_ELEMENT")),
+        EQUATIONS_PAR_ELEMENT=lire_equations_par_element(
+            d.get("EQUATIONS_PAR_ELEMENT")
+        ),
     )
     for nom in TABLES:
         setattr(t, nom, [tuple(r) for r in (d.get(nom) or [])])
     return t
+
+
+def lire_params_par_element(v: Any) -> dict[str, dict[str, float]]:
+    """``PARAMS_PAR_ELEMENT`` lu d'un fichier ou d'une requete : un objet
+    ``{nom: {parametre: nombre}}``, chaque valeur finie. Leve ``ValueError``
+    avec la raison."""
+    if not v:
+        return {}
+    if not isinstance(v, dict):
+        raise ValueError(  # noqa: TRY004 -- une 422 pour le client, pas une 500
+            "PARAMS_PAR_ELEMENT est un objet {element: {parametre: valeur}}"
+        )
+    out: dict[str, dict[str, float]] = {}
+    for nom, params in v.items():
+        if not isinstance(params, dict):
+            raise ValueError(  # noqa: TRY004
+                f"PARAMS_PAR_ELEMENT[{nom!r}] est un objet {{parametre: valeur}}"
+            )
+        lus: dict[str, float] = {}
+        for k, x in params.items():
+            if isinstance(x, bool):
+                raise ValueError(  # noqa: TRY004
+                    f"PARAMS_PAR_ELEMENT[{nom!r}][{k!r}] : un nombre est attendu"
+                )
+            try:
+                f = float(x)
+            except (TypeError, ValueError):
+                raise ValueError(
+                    f"PARAMS_PAR_ELEMENT[{nom!r}][{k!r}] = {x!r} : un nombre est attendu"
+                ) from None
+            if not math.isfinite(f):
+                raise ValueError(
+                    f"PARAMS_PAR_ELEMENT[{nom!r}][{k!r}] : la valeur doit etre finie"
+                )
+            lus[str(k)] = f
+        if lus:
+            out[str(nom)] = lus
+    return out
 
 
 # ----------------------------------------------------------------- le continu
@@ -432,6 +513,7 @@ def _vsc_par_bus(t: Tables) -> dict[int, tuple]:
     un convertisseur a port continu.
     """
     out: dict[int, tuple] = {}
+    blocs = _blocs_convertisseurs(t)
     for ligne in t.T_VSCs:
         vid, bus_ac, bus_dc, mode = ligne[0], int(ligne[1]), int(ligne[2]), ligne[3]
         if bus_ac in out:
@@ -451,11 +533,12 @@ def _vsc_par_bus(t: Tables) -> dict[int, tuple]:
             )
             if any(int(r[1]) == bus_ac for r in getattr(t, nom))
         ]
+        trouves += ["T_Blocs"] * len(blocs.get(bus_ac, []))
         if not trouves:
             raise ValueError(
                 f"T_VSCs, VSC {vid} : aucun convertisseur declare au bus "
                 f"alternatif {bus_ac} (cherche dans T_GFM1s..T_GFM4s, "
-                "T_GFL1s, T_GFL2s)"
+                "T_GFL1s, T_GFL2s, et dans T_Blocs un modele a port continu)"
             )
         if len(trouves) > 1:
             raise ValueError(
@@ -463,13 +546,17 @@ def _vsc_par_bus(t: Tables) -> dict[int, tuple]:
                 f"plusieurs convertisseurs ({', '.join(trouves)})"
             )
         table = trouves[0]
-        if table not in VSC_DC:
+        if table == "T_Blocs":
+            ligne_blocs, classe = blocs[bus_ac][0]
+            nom_classe = f"le modele {ligne_blocs[2]!r}"
+        elif table not in VSC_DC:
             raise ValueError(
                 f"T_VSCs, VSC {vid} : {table} n'a pas de variante a port "
                 "continu. Son bus continu est IDEAL : il n'a aucun etat a "
                 "sortir dans le reseau. Utiliser T_GFM3s, T_GFM4s ou T_GFL2s."
             )
-        nom_classe, classe = VSC_DC[table]
+        else:
+            nom_classe, classe = VSC_DC[table]
         modes = getattr(classe, "modes_dc", ())
         if mode not in modes:
             raise ValueError(
@@ -477,7 +564,145 @@ def _vsc_par_bus(t: Tables) -> dict[int, tuple]:
                 f"pour {nom_classe} ; modes admis : {', '.join(modes)}"
             )
         out[bus_ac] = (vid, bus_dc, mode, table, classe)
+    # un convertisseur de T_Blocs raccorde par BusTo, sans ligne de T_VSCs :
+    # il tient le mode que le reseau lui donne par defaut
+    for bus_ac, lignes in blocs.items():
+        ligne, classe = lignes[0]
+        b_to = _bus_to(ligne)
+        if bus_ac not in out and b_to is not None:
+            out[bus_ac] = (int(ligne[0]), b_to, None, "T_Blocs", classe)
     return out
+
+
+def _classe_blocs(t: Tables, ligne: tuple) -> type | None:
+    """La classe d'element d'une ligne de ``T_Blocs`` (``None`` si son modele
+    manque : l'assemblage le dira, avec la ligne)."""
+    modele = t.MODELES_BLOCS.get(ligne[2])
+    return classe_element(modele) if modele is not None else None
+
+
+def _blocs_convertisseurs(t: Tables) -> dict[int, list[tuple]]:
+    """Les elements de ``T_Blocs`` a port alternatif ET continu (des
+    convertisseurs decrits en equations), par bus alternatif."""
+    out: dict[int, list[tuple]] = {}
+    for ligne in t.T_Blocs:
+        classe = _classe_blocs(t, ligne)
+        if classe is not None and classe.ports and classe.ports_dc:
+            out.setdefault(int(ligne[1]), []).append((ligne, classe))
+    return out
+
+
+def _sn_blocs(t: Tables, ligne: tuple) -> float:
+    """La puissance nominale d'une ligne de ``T_Blocs`` (Sb sans ``Sn_VA``)."""
+    return float(ligne[3]) if len(ligne) > 3 and ligne[3] else float(t.Sb)
+
+
+def _bus_to(ligne: tuple) -> int | None:
+    """Le bus du port ``to`` d'une ligne de ``T_Blocs`` (colonne ``BusTo``)."""
+    if len(ligne) > 4 and ligne[4] not in (None, ""):
+        return int(ligne[4])
+    return None
+
+
+def forme_classe(classe: type) -> str:
+    """``AC``, ``DC``, ``AC+AC``, ``DC+DC`` ou ``AC+DC`` : les ports d'une
+    classe d'element (alternatifs d'abord)."""
+    return "+".join(["AC"] * len(classe.ports) + ["DC"] * len(classe.ports_dc))
+
+
+def _reglages_blocs(t: Tables, ligne: tuple, classe: type, wb: float) -> dict:
+    """Les parametres d'un element de ``T_Blocs`` a sa construction : ceux de
+    son modele, les reserves (``wb``, ``kS = Sn/Sb``) et, quand ``BusID`` est
+    un bus alternatif, ceux de son bus (``PARAMS_PAR_BUS``)."""
+    reg = dict(classe.compilation.parametres)
+    reserves = {"wb": wb, "kS": _sn_blocs(t, ligne) / t.Sb}
+    reg |= {k: v for k, v in reserves.items() if k in reg}
+    if classe.ports:
+        b = int(ligne[1])
+        reg |= {k: float(v) for k, v in t.PARAMS_PAR_BUS.get(b, {}).items() if k in reg}
+    return reg
+
+
+def _valeur_blocs(t: Tables, ligne: tuple, classe: type, expr, wb: float) -> float:
+    """Une expression du modele (capacite, consommation) evaluee sur les
+    parametres de l'element, ``PARAMS_PAR_ELEMENT`` compris : l'element n'est
+    pas encore construit quand on en a besoin."""
+    import sympy as sp
+
+    reg = _reglages_blocs(t, ligne, classe, wb)
+    reg |= {"wb": wb, "kS": _sn_blocs(t, ligne) / t.Sb}
+    nom = f"Blocs{int(ligne[0])}_{int(ligne[1])}"
+    reg |= {
+        k: float(v)
+        for k, v in (t.PARAMS_PAR_ELEMENT.get(nom) or {}).items()
+        if k in reg
+    }
+    return float(sp.sympify(expr).xreplace({sp.Symbol(k): v for k, v in reg.items()}))
+
+
+def _bus_blocs(t: Tables, ligne: tuple, classe: type, vscs: dict) -> list[int]:
+    """Les bus d'une ligne de ``T_Blocs``, dans l'ordre de ses ports
+    (alternatifs puis continus) : ``BusID`` pour un seul port ; ``BusID``
+    (``from``) et ``BusTo`` (``to``) pour deux ports de meme genre ; le bus
+    alternatif et le noeud continu que ``T_VSCs`` (ou ``BusTo``) donne a un
+    convertisseur."""
+    bid, b, modele = int(ligne[0]), int(ligne[1]), ligne[2]
+    f = forme_classe(classe)
+    if f in ("AC", "DC"):
+        return [b]
+    if f in ("AC+AC", "DC+DC"):
+        b_to = _bus_to(ligne)
+        if b_to is None:
+            raise ValueError(
+                f"T_Blocs, element {bid} : le modele {modele!r} a deux ports "
+                "(from, to) ; renseigner BusTo, le bus de son port to"
+            )
+        if b_to == b:
+            raise ValueError(
+                f"T_Blocs, element {bid} : les ports from et to du modele "
+                f"{modele!r} sont au meme bus {b}"
+            )
+        return [b, b_to]
+    vsc = vscs.get(b)
+    if vsc is None or vsc[3] != "T_Blocs":
+        raise ValueError(
+            f"T_Blocs, element {bid} : le modele {modele!r} a un port continu "
+            f"({classe.ports_dc[0]}) ; le raccorder a son noeud continu par "
+            f"BusTo, ou par une ligne de T_VSCs (BusAC = {b}, BusDC, Mode)"
+        )
+    return [b, int(vsc[1])]
+
+
+def _capacites_blocs(
+    t: Tables, ligne: tuple, classe: type, vscs: dict, wb: float
+) -> dict[int, float]:
+    """La capacite (pu base SYSTEME) qu'un element de ``T_Blocs`` apporte a
+    chacun de ses noeuds continus : la ``capacite`` de ses ports continus,
+    evaluee sur ses parametres, ramenee de sa base a celle du reseau par
+    ``Sn/Sb``."""
+    c = classe.compilation
+    if not c.capacites_dc:
+        return {}
+    bus = _bus_blocs(t, ligne, classe, vscs)[len(classe.ports) :]
+    out: dict[int, float] = {}
+    for pt, b in zip(classe.ports_dc, bus):
+        if pt in c.capacites_dc:
+            valeur = _valeur_blocs(t, ligne, classe, c.capacites_dc[pt], wb)
+            out[b] = out.get(b, 0.0) + valeur * _sn_blocs(t, ligne) / t.Sb
+    return out
+
+
+def _consommation_blocs(
+    t: Tables, ligne: tuple, classe: type, wb: float
+) -> complex | None:
+    """La consommation (pu base systeme) d'une charge decrite en JSON
+    (comportement ``charge`` a un port alternatif) ; ``None`` sinon."""
+    c = classe.compilation
+    if c.comportement.get("type") != "charge" or forme_classe(classe) != "AC":
+        return None
+    P = _valeur_blocs(t, ligne, classe, c.comportement["P"], wb)
+    Q = _valeur_blocs(t, ligne, classe, c.comportement["Q"], wb)
+    return complex(P, Q)
 
 
 def _capacites_dc(t: Tables, vscs: dict[int, tuple], UN_DC: dict[int, float], wb):
@@ -499,7 +724,9 @@ def _capacites_dc(t: Tables, vscs: dict[int, tuple], UN_DC: dict[int, float], wb
         C[j] += c_pu / 2.0
     for _id, b, c_pu in t.T_ShuntsDC:
         C[int(b)] += c_pu
-    for bus_ac, (_vid, bus_dc, _mode, table, _cls) in vscs.items():
+    for bus_ac, (_vid, bus_dc, _mode, table, cls) in vscs.items():
+        if table == "T_Blocs":
+            continue  # avec les autres lignes de T_Blocs, ci-dessous
         ligne = next(r for r in getattr(t, table) if int(r[1]) == bus_ac)
         Sn = float(ligne[2])
         famille = _famille_params(t, table)
@@ -509,6 +736,14 @@ def _capacites_dc(t: Tables, vscs: dict[int, tuple], UN_DC: dict[int, float], wb
             defaut = MMC_DEFAULT["Cdc_pu"]  # pas de condensateur continu
         cdc = float(reg.get("Cdc_pu", defaut))
         C[bus_dc] += cdc * (Sn / Sb)  # kVdc = 1, cf. _verifier_bases_dc
+    # les equipements de T_Blocs a port continu, sur leurs noeuds
+    for ligne in t.T_Blocs:
+        classe = _classe_blocs(t, ligne)
+        if classe is None or not classe.ports_dc:
+            continue
+        for b, cap in _capacites_blocs(t, ligne, classe, vscs, wb).items():
+            if b in C:
+                C[b] += cap
     return C
 
 
@@ -532,6 +767,8 @@ def _verifier_bases_dc(t: Tables, vscs: dict[int, tuple], UN_DC: dict[int, float
     ``kVdc`` se calcule ici.
     """
     for bus_ac, (vid, bus_dc, _mode, table, _cls) in vscs.items():
+        if table == "T_Blocs":
+            continue  # un modele a equations est ecrit dans la base de son noeud
         ligne = next(r for r in getattr(t, table) if int(r[1]) == bus_ac)
         vdc_n = float(ligne[3])
         un_dc = float(UN_DC[bus_dc])
@@ -548,8 +785,8 @@ def _loi_gfm(reg: dict, GFM: type, bus) -> type:
     """La classe d'un GFM selon le reglage ``loi`` (retire de ``reg``) :
     ``"statisme"`` (defaut, la classe de la table), ``"dvoc"`` (bus continu
     ideal : T_GFM1s/T_GFM2s) ou ``"matching"`` (bus continu dynamique :
-    T_GFM3s/T_GFM4s). Voir :data:`g2egrid.elements.gfm.LOIS_GFM`."""
-    from g2egrid.elements.gfm import LOIS_GFM
+    T_GFM3s/T_GFM4s). Voir :data:`g2egrid.elements.LOIS_GFM`."""
+    from g2egrid.elements import LOIS_GFM
 
     loi = str(reg.pop("loi", "statisme") or "statisme").lower()
     if loi == "statisme":
@@ -607,6 +844,9 @@ def assembler(t: Tables) -> Network:
             selections[nom] = dyn
         return reg
 
+    #: la pulsation de base, celle que le reseau prendra (Network.wb)
+    wb_reseau = 2.0 * math.pi * t.f0
+
     # --- bases de tension par bus, lues dans Y_DER ---
     UN = {int(r[0]): r[2] for r in t.Y_DER}
     UN_DC = {int(r[0]): float(r[2]) for r in t.T_BusDC}
@@ -658,6 +898,23 @@ def assembler(t: Tables) -> Network:
             )
         S_spec[b][0] += P
         S_spec[b][1] += Q
+    # les charges decrites en JSON (comportement charge) : leur consommation
+    # rejoint celle de leur bus, comme celle de T_Loads
+    for ligne in t.T_Blocs:
+        classe = _classe_blocs(t, ligne)
+        s_ = (
+            None if classe is None else _consommation_blocs(t, ligne, classe, wb_reseau)
+        )
+        if s_ is None:
+            continue
+        b = int(ligne[1])
+        if b not in S_spec:
+            raise ValueError(
+                f"T_Blocs, element {int(ligne[0])} : la charge {ligne[2]!r} est "
+                f"posee au bus {b}, absent de Y_DER"
+            )
+        S_spec[b][0] += s_.real * Sb
+        S_spec[b][1] += s_.imag * Sb
 
     net = Network(f0=t.f0, Sb=Sb, noeuds_sans_capacite=t.NOEUDS, r_causalite=t.R_NOEUDS)
 
@@ -894,27 +1151,43 @@ def assembler(t: Tables) -> Network:
                 continue
             net.add(GFL(f"GFL{b}", b, Sn=Sn, Sb=Sb, wb=net.wb, **reg))
 
-    # Elements decrits par un schema-bloc : la classe est compilee (et mise en
-    # cache) depuis le modele ; les parametres du schema valent par defaut, le
+    # Equipements decrits en JSON : la classe est compilee (et mise en
+    # cache) depuis le modele ; les parametres du modele valent par defaut, le
     # reseau fournit les reserves (wb, kS = Sn/Sb), PARAMS_PAR_BUS surcharge.
-    for bid_, b, modele, *Sn in t.T_Blocs:
+    # Le modele dit ses ports : un port alternatif (BusID est un bus de Y_DER),
+    # un port continu (BusID est un noeud de T_BusDC), deux ports de meme
+    # genre (une branche : BusID pour from, BusTo pour to), ou un de chaque --
+    # un convertisseur, que T_VSCs (ou BusTo) raccorde a son noeud continu.
+    for ligne in t.T_Blocs:
+        bid_, b, modele = int(ligne[0]), int(ligne[1]), ligne[2]
         if modele not in t.MODELES_BLOCS:
             raise ValueError(
-                f"T_Blocs, element {int(bid_)} : modele {modele!r} absent de "
-                "MODELES_BLOCS"
+                f"T_Blocs, element {bid_} : modele {modele!r} absent de MODELES_BLOCS"
             )
         classe = classe_element(t.MODELES_BLOCS[modele])
-        reg = dict(classe.compilation.parametres)
-        reserves = dict(wb=net.wb, kS=float(Sn[0]) / Sb if Sn and Sn[0] else 1.0)
-        reg.update({k: v for k, v in reserves.items() if k in reg})
-        reg.update(
-            {
-                k: float(v)
-                for k, v in t.PARAMS_PAR_BUS.get(int(b), {}).items()
-                if k in reg
-            }
-        )
-        net.add(classe(f"Blocs{int(bid_)}_{int(b)}", int(b), **reg))
+        reg = _reglages_blocs(t, ligne, classe, net.wb)
+        bus = _bus_blocs(t, ligne, classe, vscs)
+        n_ac = len(classe.ports)
+        for k, bb in enumerate(bus):
+            ac = k < n_ac
+            if bb not in (UN if ac else UN_DC):
+                genre = "alternatif" if ac else "continu"
+                attendu = "un bus de Y_DER" if ac else "un noeud continu de T_BusDC"
+                raise ValueError(
+                    f"T_Blocs, element {bid_} : le modele {modele!r} a un port "
+                    f"{genre} ; son bus {bb} doit etre {attendu}"
+                )
+        el = net.add(classe(f"Blocs{bid_}_{b}", bus if len(bus) > 1 else b, **reg))
+        if n_ac and classe.ports_dc:  # un convertisseur
+            mode = vscs[b][2]
+            if mode is not None:
+                net.vsc_modes[b] = mode
+            if mode in ("droop", "droopI"):
+                kdroop = t.PARAMS_PAR_BUS.get(b, {}).get("kdroop")
+                net.vsc_statisme[b] = kdroop
+                el.kdroop = kdroop
+        # la puissance nominale de l'element (statisme d'un convertisseur...)
+        el.Sn, el.Sb = _sn_blocs(t, ligne), Sb
 
     # Charges classiques : colonnes Pl_W, Ql_var de Y_DER -> charge R-L a
     # impedance constante (GenericLoad.m). Une inductance ne peut pas consommer
@@ -948,12 +1221,59 @@ def assembler(t: Tables) -> Network:
         else:
             net.condensateurs[f"Csh{int(sid)}_{int(b)}"] = (int(b), float(B_pu))
 
+    appliquer_params_par_element(net, t.PARAMS_PAR_ELEMENT)
+    # les equations surchargees, sur les parametres propres et avant les
+    # simplifications (qui portent sur les etats du modele surcharge)
+    appliquer_equations_par_element(net, t.EQUATIONS_PAR_ELEMENT)
     appliquer_dynamiques(net, _avec_simplifications(net, selections, t.SIMPLIFICATIONS))
     if t.REFERENCE == "coi":
         net.reference_flottante("coi")
     elif t.REFERENCE == "nominale":
         net.reference_flottante(None)
     return net
+
+
+#: les parametres que l'element tient du reseau : on ne les surcharge pas
+PARAMS_RESEAU = ("wb", "kS", "kVdc", "Sb")
+
+
+def appliquer_params_par_element(
+    net: Network, surcharges: dict[str, dict[str, float]]
+) -> None:
+    """Applique a chaque element ses parametres propres
+    (``Tables.PARAMS_PAR_ELEMENT``), apres sa construction.
+
+    Chaque element garde ``params_avant_surcharge`` : la valeur qu'avait
+    chaque parametre surcharge (le DEFAUT que la fiche montre a cote). Un
+    element absent du reseau (ouvert par un disjoncteur, retire) n'est pas une
+    erreur : sa surcharge est sans objet. Un parametre que l'element n'a pas
+    -- le ``wc`` d'un GFM2 passe en GFM1 -- non plus : il est ignore, et
+    ``net.surcharges_ignorees`` le dit (la validation le montre). Les
+    parametres fournis par le reseau (:data:`PARAMS_RESEAU`) ne se surchargent
+    pas."""
+    net.surcharges_ignorees = []
+    if not surcharges:
+        return
+    par_nom = {el.name: el for el in net.all_elements}
+    for nom, params in surcharges.items():
+        el = par_nom.get(str(nom))
+        if el is None:
+            continue
+        avant: dict[str, float] = {}
+        for k, v in params.items():
+            if k in PARAMS_RESEAU:
+                net.surcharges_ignorees.append(
+                    (str(nom), k, "fourni par le reseau, il ne se surcharge pas")
+                )
+                continue
+            if k not in el.params:
+                net.surcharges_ignorees.append(
+                    (str(nom), k, f"{type(el).__name__} n'a pas ce parametre")
+                )
+                continue
+            avant[k] = float(el.pdict[k])
+            el.set_param(k, float(v))
+        el.params_avant_surcharge = avant
 
 
 def _avec_simplifications(

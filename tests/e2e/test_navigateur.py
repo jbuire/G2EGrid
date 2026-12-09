@@ -247,7 +247,7 @@ def test_rapport_puis_reouverture(page, tmp_path):
     assert page.evaluate("E.tables.Y_DER.length") == len(d["tables"]["Y_DER"])
 
 
-def test_frise_et_rejeu(page):
+def test_frise_du_scenario(page):
     _charger(page, "wscc9")
     page.click('nav button[data-onglet="temporel"]')
     page.wait_for_function("E.res.signaux", timeout=60000)
@@ -261,13 +261,10 @@ def test_frise_et_rejeu(page):
     assert page.locator("#frise polygon").count() == 1
     page.click("#btn-temporel")
     page.wait_for_function("E.res.temporel", timeout=300000)
-    page.wait_for_selector("#rangee-rejeu:not([hidden])")
-    page.fill("#rejeu-duree", "1")
-    page.click("#btn-rejeu")
-    page.wait_for_function(
-        "document.querySelector('#btn-rejeu').textContent === 'Lecture'", timeout=20000
-    )
-    assert "charge" in page.text_content("#rejeu-evts")
+    # le scenario simule est celui de la frise
+    assert page.evaluate("E.res.temporel.evenements.map(e => e.genre)") == ["charge"]
+    # plus de rejeu sur le schema : ni case ni panneau
+    assert page.locator("#rejeu-actif, #rangee-rejeu").count() == 0
 
 
 # l'outil de la palette, la source attendue sur le symbole et la commande
@@ -366,20 +363,13 @@ def test_passer_une_station_en_statisme(page):
     assert lf.converged
 
 
-def test_balayage_des_statismes(page):
-    """Le balayage, de l'onglet Limites et impedances : partage de puissance,
-    tensions continues et marge, un point par facteur."""
-    _charger(page, "cigre_b4", B4)
-    page.click('nav button[data-onglet="stabilite"]')
-    page.fill("#stat-pas", "3")
-    page.click("#btn-stat")
-    page.wait_for_function("E.res.statismes", timeout=180000)
-    d = page.evaluate("E.res.statismes")
-    assert d["stations"] == [111, 113, 114] and len(d["mu"]) == 3
-    # plus raide (mu < 1), la station de Cb-B2 s'ecarte davantage de P_ref
-    p113 = d["p_mw"]["113"]
-    assert abs(p113[0] - 1700) > abs(p113[-1] - 1700)
-    assert page.locator("#carte-statp path, #carte-statp polyline").count() > 0
+def test_onglet_limites_et_impedances_retire(page):
+    """L'onglet Limites et impedances est retire de l'atelier : ni bouton ni
+    section (continuation, statismes et boucle mineure restent en Python et
+    par l'API)."""
+    assert page.locator('nav button[data-onglet="stabilite"]').count() == 0
+    assert page.locator("#onglet-stabilite").count() == 0
+    assert "Limites" not in page.inner_text("nav")
 
 
 def test_modes_par_domaine(page):
@@ -444,44 +434,57 @@ def test_station_mmc_et_cable_par_pole(page):
 
 
 @pytest.mark.parametrize(
-    "reseau, attente, table, schema",
+    "reseau, attente, table",
     [
         (
             "cigre_b4_dcs1",
             "E.tables && (E.tables.T_VSCs || []).length === 2",
             "T_GFL2s",
-            "gfl_vdc_port",
         ),
-        ("wscc9_gfm", None, "T_GFM1s", "gfm"),
-        (
-            "cigre_b4_mmc",
-            "E.tables && (E.tables.T_VSCs || []).length === 11",
-            "T_GFL2s",
-            "mmc",
-        ),
+        ("wscc9_gfm", None, "T_GFM1s"),
+        ("wscc9", None, "T_Lines_pu"),
     ],
 )
-def test_fiche_au_double_clic(page, reseau, attente, table, schema, tmp_path):
-    """Double-clic sur un convertisseur : la fiche s'ouvre, avec ses deux
-    schemas (electrique, commande) et ses equations en MathML, rangees par
-    sous-systeme ; Echap la ferme."""
+def test_fiche_au_double_clic(page, reseau, attente, table, tmp_path):
+    """Double-clic sur un element : la fiche s'ouvre avec ses trois sections
+    et rien d'autre -- Equations, Parametres (decrits), Symboles (decrits) --,
+    sans schema-bloc ; Echap la ferme."""
     _charger(page, reseau, attente)
     if not page.evaluate(f"(E.tables.{table} || []).length"):
         pytest.skip(f"{reseau} n'a pas de {table}")
-    # la boite du convertisseur (son groupe porte aussi sa source)
-    sym = page.locator(f'#canevas [data-sel-table="{table}"] rect').first
-    sym.dblclick(force=True)
+    sym = page.locator(f'#canevas [data-sel-table="{table}"]').first
+    if table.startswith("T_Lines"):
+        sym.dblclick(force=True)
+    else:
+        # la boite du convertisseur (son groupe porte aussi sa source)
+        page.locator(f'#canevas [data-sel-table="{table}"] rect').first.dblclick(
+            force=True
+        )
     page.wait_for_function("E.fiche && !$('#fiche').hidden", timeout=60000)
-    assert page.evaluate("E.fiche.schema") == schema
-    # un schema-bloc par boucle : sommateurs, blocs de transfert, retours
-    assert page.locator("#fiche .schema-bloc").count() >= 4
-    assert page.locator("#fiche .schema-bloc circle.somme").count() >= 6
-    titres = page.locator("#fiche [data-schema-bloc]").evaluate_all(
-        "l => l.map(e => e.dataset.schemaBloc)"
+    fiche = page.locator("#fiche")
+    # pas de schema-bloc ni de bouton vers des blocs dans la fiche
+    assert fiche.locator(".schema-bloc, svg").count() == 0
+    assert fiche.locator('[data-action="editer-en-blocs"]').count() == 0
+    assert "verifiees contre le modele compile" not in fiche.inner_text()
+    # les trois sections
+    eq = fiche.locator('[data-section-equations="fiche"]')
+    eq.locator("tr.eq-ligne").first.wait_for(timeout=60000)
+    par = fiche.locator('[data-section-parametres-element="fiche"]')
+    syms = fiche.locator("[data-section-symboles]")
+    assert par.locator("tbody tr").count() >= 3
+    assert syms.locator("tbody tr").count() >= 3
+    for desc in par.locator("td.fiche-desc").all_inner_texts():
+        assert desc.strip(), "chaque parametre a sa description"
+    for desc in syms.locator("td.fiche-desc").all_inner_texts():
+        assert desc.strip(), "chaque symbole a sa description"
+    # chaque variable d'equation affichee est decrite dans les symboles
+    variables = set(
+        eq.locator("tr.eq-ligne").evaluate_all("l => l.map(r => r.dataset.variable)")
     )
-    assert any("Boucle de courant" in t for t in titres), titres
-    # les equations restent, repliees
-    assert page.locator("#fiche .fiche-equations math").count() >= 15
+    decrits = set(
+        syms.locator("tbody tr").evaluate_all("l => l.map(r => r.dataset.symbole)")
+    )
+    assert variables <= decrits, variables - decrits
     page.set_viewport_size({"width": 1500, "height": 5200})
     page.locator("#fiche .fiche-page").screenshot(
         path=str(tmp_path / f"fiche_{table}.png")
@@ -536,104 +539,6 @@ def test_commande_du_convertisseur(page):
     assert page.evaluate("E.tables.T_GFM4s.some(r => r[1] === 121)")
 
 
-def test_editeur_de_blocs(page):
-    """Onglet Blocs : un modele cree depuis un exemple, cable a la souris,
-    compile en equations, puis pose sur un bus par la palette du reseau ; le
-    reseau obtenu a un point de fonctionnement stable, ou l'on retrouve le
-    pole du premier ordre du schema."""
-    import numpy as np
-
-    from g2egrid.robustesse import _spectre
-    from g2egrid.tables import tables_depuis_json
-
-    _charger(page, "smib")
-    page.click('nav button[data-onglet="blocs"]')
-    page.select_option("#blocs-exemple", "source_filtree")
-    page.click("#btn-blocs-nouveau")
-    assert page.locator("#blocs-svg .bloc").count() == 6
-    # un gain insere entre le filtre de P et sa sortie, a la souris
-    page.click('.blocs-palette button[data-bloc="gain"]')
-    page.evaluate(
-        "schemaCourant().liens = schemaCourant().liens.filter(l => l.vers !== 'op')"
-    )
-    page.evaluate("dessinerSchemaBlocs()")
-
-    def relier(de, vers):
-        s = page.locator(
-            f'#blocs-svg .bloc-port-sortie[data-bloc="{de}"]'
-        ).bounding_box()
-        t = page.locator(
-            f'#blocs-svg .bloc-port-entree[data-bloc="{vers}"]'
-        ).bounding_box()
-        page.mouse.move(s["x"] + 4, s["y"] + 4)
-        page.mouse.down()
-        page.mouse.move(t["x"] + 4, t["y"] + 4, steps=6)
-        page.mouse.up()
-
-    relier("fp", "g1")
-    relier("g1", "op")
-    liens = page.evaluate("schemaCourant().liens")
-    assert {"de": "fp", "vers": "g1", "entree": 0} in liens
-    assert {"de": "g1", "vers": "op", "entree": 0} in liens
-    page.click("#btn-blocs-compiler")
-    page.wait_for_function("B.compile !== null", timeout=30000)
-    eq = page.locator("#blocs-equations").inner_text()
-    assert "dx_fp/dt" in eq and "y_g1 = y_fp" in eq
-    # pose sur le reseau
-    page.click("#btn-blocs-poser")
-    page.locator('#canevas circle[data-bus="2"]').first.click()
-    t = page.evaluate("E.tables")
-    assert len(t["T_Blocs"]) == 1
-    modele = t["T_Blocs"][0][2]
-    assert modele in t["MODELES_BLOCS"]
-    b = int(t["T_Blocs"][0][1])
-    t["Y_DER"] = [
-        [*r[:5], 0.1 * t["Sb"], 0.0, *r[7:]] if int(r[0]) == b else r
-        for r in t["Y_DER"]
-    ]
-    tau = t["MODELES_BLOCS"][modele]["parametres"]["tau"]
-    lam = _spectre(tables_depuis_json(t)).lam
-    assert float(lam.real.max()) < 1e-3
-    assert np.min(np.abs(lam + 1 / tau)) < 1e-6 / tau
-
-
-def test_gfl_complet_en_blocs(page):
-    """L'exemple « GFL complet » (LCL, PLL, boucles de courant et de
-    puissance, limitation de courant : 32 blocs) se cree, se compile et se pose ; le reseau obtenu a
-    les memes valeurs propres qu'avec le GFL1 du moteur au meme endroit."""
-    import numpy as np
-
-    from g2egrid.robustesse import _spectre
-    from g2egrid.tables import tables_depuis_json
-
-    _charger(page, "smib")
-    page.click('nav button[data-onglet="blocs"]')
-    page.select_option("#blocs-exemple", "gfl_complet")
-    page.click("#btn-blocs-nouveau")
-    assert page.locator("#blocs-svg .bloc").count() == 33  # limiteurs compris
-    page.click("#btn-blocs-compiler")
-    page.wait_for_function("B.compile !== null", timeout=30000)
-    assert page.evaluate("B.compile.etats.length") == 12
-    page.click("#btn-blocs-poser")
-    page.locator('#canevas circle[data-bus="2"]').first.click()
-    t = page.evaluate("E.tables")
-    lid, b, modele, Sn = t["T_Blocs"][0]
-    t["Y_DER"] = [
-        [*r[:5], 0.3 * Sn, 0.0, *r[7:]] if int(r[0]) == b else r for r in t["Y_DER"]
-    ]
-    lam_blocs = _spectre(tables_depuis_json(t)).lam
-    t["T_Blocs"] = []
-    t["T_GFL1s"] = [[1, b, Sn, 40e3]]
-    lam_gfl1 = _spectre(tables_depuis_json(t)).lam
-
-    def tri(lam):
-        return np.sort_complex(lam[np.abs(lam) > 1e-6])
-
-    a, c = tri(lam_gfl1), tri(lam_blocs)
-    assert a.size == c.size
-    assert np.max(np.abs(a - c) / np.maximum(1.0, np.abs(a))) < 1e-6
-
-
 def test_puissance_de_court_circuit(page):
     """Onglet Point de fonctionnement : Scc et SCR de chaque noeud, dans la
     table et sur le schema (etiquettes et couleur par SCR)."""
@@ -649,44 +554,6 @@ def test_puissance_de_court_circuit(page):
     )
     assert any(t.startswith("SCR ") for t in textes)
     assert any(t.endswith(" MVA") for t in textes)
-
-
-def test_gfm_complet_en_blocs(page):
-    """L'exemple « GFM complet » (VSM, statisme Q-V, boucles de tension et de
-    courant) se cree, se compile et se pose en formeur (bus PV) ; le reseau a
-    les memes valeurs propres qu'avec le GFM2 du moteur au meme endroit."""
-    import numpy as np
-
-    from g2egrid.robustesse import _spectre
-    from g2egrid.tables import tables_depuis_json
-
-    _charger(page, "smib")
-    page.click('nav button[data-onglet="blocs"]')
-    page.select_option("#blocs-exemple", "gfm_complet")
-    page.click("#btn-blocs-nouveau")
-    page.click("#btn-blocs-compiler")
-    page.wait_for_function("B.compile !== null", timeout=30000)
-    assert page.evaluate("B.compile.etats.length") == 14
-    page.click("#btn-blocs-poser")
-    page.locator('#canevas circle[data-bus="2"]').first.click()
-    t = page.evaluate("E.tables")
-    lid, b, modele, Sn = t["T_Blocs"][0]
-    ligne = next(r for r in t["Y_DER"] if int(r[0]) == b)
-    assert int(ligne[1]) in (1, 2)  # un formeur : slack ou PV, jamais PQ
-    t["Y_DER"] = [
-        [*r[:5], 0.3 * Sn, 0.0, *r[7:]] if int(r[0]) == b else r for r in t["Y_DER"]
-    ]
-    lam_blocs = _spectre(tables_depuis_json(t)).lam
-    t["T_Blocs"] = []
-    t["T_GFM2s"] = [[1, b, Sn, 40e3]]
-    lam_gfm2 = _spectre(tables_depuis_json(t)).lam
-
-    def tri(lam):
-        return np.sort_complex(lam[np.abs(lam) > 1e-6])
-
-    a, c = tri(lam_gfm2), tri(lam_blocs)
-    assert a.size == c.size
-    assert np.max(np.abs(a - c) / np.maximum(1.0, np.abs(a))) < 1e-6
 
 
 def test_grandeurs_apres_un_evenement(page):
@@ -706,7 +573,9 @@ def test_grandeurs_apres_un_evenement(page):
     page.fill("#evt-retard", "0.3")
     page.fill("#evt-duree", "0.8")
     page.fill("#evt-pas", "0.1")
-    page.fill("#evt-n", "161")
+    # ni nombre de points ni bornes a regler, et pas de modele lineaire : le
+    # non lineaire, limiteurs compris
+    assert page.locator("#evt-n, #evt-vbas, #evt-vhaut, #evt-limiteurs").count() == 0
     page.click("#btn-evt-simuler")
     page.wait_for_function("EVT.res", timeout=300000)
     assert page.evaluate("EVT.res.declenchements.map(d => d.protection)") == [

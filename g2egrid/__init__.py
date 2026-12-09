@@ -39,7 +39,7 @@ from g2egrid.noyau.loadflow import PQ, PV, SLACK, LoadFlowResult, run_loadflow
 from g2egrid.reseau.network import BusSpec, Network, StateSpace
 from g2egrid.noyau.symbolic import CompiledModel, ModelSpec, clear_cache, compile_spec
 
-__version__ = "0.1.0"
+__version__ = "2.1.0"
 
 __all__ = [
     "Network",

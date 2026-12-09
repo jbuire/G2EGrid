@@ -10,6 +10,15 @@ import pathlib
 
 import numpy as np
 import pytest
+from g2egrid.frequence import (
+    admittance_dq,
+    axes_tension,
+    gain,
+    impedance_dq,
+    vecteur_complexe,
+)
+from g2egrid.separation import reponse_indicielle, separer, troncature_equilibree
+from g2egrid.tables import Tables, assembler
 from scipy.optimize import linear_sum_assignment, root
 
 from g2egrid import Network
@@ -21,6 +30,7 @@ from g2egrid.elements import (
     GFM3,
     GFM4,
     IB,
+    SM_DEFAULT,
     Branch,
     ILoad,
     Line,
@@ -30,17 +40,7 @@ from g2egrid.elements import (
     Transformer,
     ZLoad,
 )
-from g2egrid.elements.sync_machine import SM_DEFAULT
-from g2egrid.tables import Tables, assembler
 from g2egrid.temporel import ModeleNonLineaire
-from g2egrid.separation import reponse_indicielle, separer, troncature_equilibree
-from g2egrid.frequence import (
-    admittance_dq,
-    axes_tension,
-    gain,
-    impedance_dq,
-    vecteur_complexe,
-)
 
 
 # ----------------------------------------------------------------------

@@ -4,14 +4,17 @@ Partie de :mod:`g2egrid_api.analyse` (ancien ``analyse.py``, decoupe le 2026-10-
 
 from __future__ import annotations
 
+import re
+
 import numpy as np
+
 from g2egrid.noyau.loadflow import PQ
-from g2egrid.reseau.tables import CHARGES_SPECIALES, Tables
 from g2egrid.reseau import disjoncteurs as disj
+from g2egrid.reseau.tables import CHARGES_SPECIALES, Tables
+
 from ._commun import EQUIPEMENTS
 from .assemblage import construire
 from .catalogue_api import _iles
-
 
 # ----------------------------------------------------------------- validation
 # ------------------------------------------------------------- reparations
@@ -26,6 +29,8 @@ _LIBELLES = {
     "raccorder": "Raccorder le bus {bus} au bus {vers}",
     "charge_p": "Charge du bus {bus} a puissance constante",
     "cdc": "Ajouter un condensateur au bus continu {bus}",
+    "retirer_parametre": "Retirer le parametre {parametre} de {element}",
+    "retirer_equations": "Rendre a {element} ses equations natives",
 }
 
 
@@ -127,6 +132,19 @@ def reparer(
         t.Y_DER = [(*x[:7], 0.0, 0.0) if int(x[0]) == b else x for x in t.Y_DER]
         lid = max((int(x[0]) for x in t.T_Loads), default=0) + 1
         t.T_Loads = [*t.T_Loads, (lid, b, P, Q, "P")]
+    elif action == "retirer_parametre":
+        nom, k = str(args.get("element")), str(args.get("parametre"))
+        propres = dict(t.PARAMS_PAR_ELEMENT.get(nom) or {})
+        propres.pop(k, None)
+        t.PARAMS_PAR_ELEMENT = {
+            **{n: v for n, v in t.PARAMS_PAR_ELEMENT.items() if n != nom},
+            **({nom: propres} if propres else {}),
+        }
+    elif action == "retirer_equations":
+        nom = str(args.get("element"))
+        t.EQUATIONS_PAR_ELEMENT = {
+            n: v for n, v in t.EQUATIONS_PAR_ELEMENT.items() if n != nom
+        }
     elif action == "cdc":
         sid = max((int(x[0]) for x in t.T_ShuntsDC), default=0) + 1
         t.T_ShuntsDC = [*t.T_ShuntsDC, (sid, b, float(args.get("C_pu", 0.01)))]
@@ -424,11 +442,64 @@ def valider(t: Tables, positions: dict | None = None) -> list[dict]:
                     **_proposer(t, "cdc", bus=b),
                 }
             )
+    # les surcharges d'abord : des equations modifiees qui ne compilent pas
+    # empechent tout assemblage, le load flow ne se tente alors pas
+    surcharges = _avis_surcharges(origine)
+    if any(x["gravite"] == "erreur" for x in surcharges):
+        return [*p, *surcharges]
     if not any(x["gravite"] == "erreur" for x in p):
         p += _avis_convergence(origine)
     if not any(x["gravite"] == "erreur" for x in p):
         p += _avis_limites(origine)
+    p += surcharges
     return p
+
+
+def _avis_surcharges(t: Tables) -> list[dict]:
+    """Un avis par parametre propre a un element (``PARAMS_PAR_ELEMENT``)
+    que l'assembleur a du ignorer -- celui d'une variante que l'element n'est
+    plus, par exemple --, avec la reparation qui le retire. De meme pour des
+    equations surchargees (``EQUATIONS_PAR_ELEMENT``) ecrites pour une autre
+    classe ; et une ERREUR pour des equations qui ne se compilent pas (un
+    fichier retouche a la main), avec la reparation qui rend les natives."""
+    if not t.PARAMS_PAR_ELEMENT and not t.EQUATIONS_PAR_ELEMENT:
+        return []
+    from g2egrid.reseau.tables import assembler
+
+    try:
+        net = assembler(t)
+    except ValueError as err:
+        m = re.match(r"EQUATIONS_PAR_ELEMENT\['([^']+)'\]", str(err))
+        if m:
+            return [
+                {
+                    "gravite": "erreur",
+                    "message": str(err),
+                    **_proposer(t, "retirer_equations", element=m.group(1)),
+                }
+            ]
+        return []
+    except Exception:  # noqa: BLE001 -- les autres controles disent pourquoi
+        return []
+    out = []
+    for nom, k, raison in getattr(net, "surcharges_ignorees", []):
+        if k == "equations":
+            out.append(
+                {
+                    "gravite": "avis",
+                    "message": f"equations modifiees de {nom} ignorees : {raison}",
+                    **_proposer(t, "retirer_equations", element=nom),
+                }
+            )
+            continue
+        out.append(
+            {
+                "gravite": "avis",
+                "message": f"parametre {k} de {nom} ignore : {raison}",
+                **_proposer(t, "retirer_parametre", element=nom, parametre=k),
+            }
+        )
+    return out
 
 
 def _avis_convergence(t: Tables) -> list[dict]:

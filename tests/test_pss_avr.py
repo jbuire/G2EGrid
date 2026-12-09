@@ -44,11 +44,11 @@ import math
 import numpy as np
 import pytest
 import scipy.linalg as sl
+from g2egrid.catalogue import charger
+from g2egrid.tables import assembler
 from scipy.optimize import brentq
 
-from g2egrid.catalogue import charger
-from g2egrid.elements.sync_machine import SM_DEFAULT, SynchronousMachine
-from g2egrid.tables import assembler
+from g2egrid.elements import SM_DEFAULT, SynchronousMachine
 
 #: bande des modes electromecaniques, comme la fiche FR-007 [Hz]
 BANDE_EM = (0.1, 3.0)

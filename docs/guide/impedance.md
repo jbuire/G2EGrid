@@ -120,6 +120,7 @@ dangereuse.
 
 ## Dans l'atelier
 
-Onglet **Limites et impédances**, carte *Boucle mineure* : lieux
-caractéristiques sur tout l'axe (échelle radiale compressée autour de $-1$),
-$\lvert Z\rvert$ du reste et du convertisseur, bandes non passives, verdict.
+Le critère de la boucle mineure n'a plus d'onglet dans l'atelier : il se
+calcule en Python (ci-dessus) ou par l'API (`POST /api/taches/impedance`), qui rend
+les lieux caractéristiques, $\lvert Z\rvert$ du reste et du convertisseur,
+les bandes non passives et le verdict.

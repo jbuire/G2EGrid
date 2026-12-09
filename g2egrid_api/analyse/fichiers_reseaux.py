@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import pathlib
 import re
+
 import g2egrid.reseau.catalogue
 from g2egrid.reseau.tables import TABLES
 from g2egrid.reseau.zones import (
@@ -17,6 +18,7 @@ from g2egrid.reseau.zones import (
     reseau_depuis_json,
     reseau_vers_json,
 )
+
 from .catalogue_api import _reponse_reseau
 
 
@@ -98,6 +100,14 @@ _REGLAGES_JSON = (
     "GFM_PARAMS",
     "GFL_PARAMS",
     "PARAMS_PAR_BUS",
+    "PARAMS_PAR_ELEMENT",
+    # les modeles des equipements modifies : ceux de T_Blocs, et les
+    # equations surchargees sur place ; sans eux, un reseau enregistre puis
+    # rouvert perdait ses modifications (T_Blocs citait un modele absent)
+    "MODELES_BLOCS",
+    "EQUATIONS_PAR_ELEMENT",
+    # les hypotheses de simplification que l'onglet applique
+    "SIMPLIFICATIONS",
     "OUVERTS",
     # le traitement des noeuds sans capacite (FR-005), quand ce n'est pas le defaut
     "NOEUDS",

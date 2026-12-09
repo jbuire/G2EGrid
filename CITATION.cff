@@ -12,8 +12,8 @@ abstract: >-
   continuation and time-domain simulation are derived. Python successor of
   G2ELIN (MATLAB).
 type: software
-version: 0.1.0
-date-released: 2026-11-14
+version: 2.1.0
+date-released: 2026-11-23
 license: GPL-3.0-or-later
 repository-code: "https://github.com/jbuire/g2elin_v2"
 authors:
@@ -28,6 +28,7 @@ keywords:
   - grid-forming
   - grid-following
   - modal analysis
+  - dq frame
   - DAE
 references:
   - type: article

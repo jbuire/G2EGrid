@@ -31,7 +31,7 @@ fixe son **repère**, puis on lit ses **modes** et ce qui les déplace.
 | {doc}`interoperabilite` | lire MATPOWER, PSS/E et pandapower, écrire MATPOWER |
 | {doc}`automatiser` | suivre et interrompre un calcul long, l'atelier par script, le rapport d'étude |
 | {doc}`ajouter_un_equipement` | écrire une nouvelle classe d'équipement |
-| {doc}`schemas_blocs` | décrire un équipement par un schéma-bloc, compilé en équations (onglet Blocs) |
+| {doc}`equipements_json` | décrire un équipement dans un fichier JSON : un fichier = un équipement du catalogue |
 | {doc}`equations_modifiables` | lire et modifier les équations dynamiques d'un équipement ou de tout le réseau |
 | {doc}`validation` | les tests et la validation croisée |
 

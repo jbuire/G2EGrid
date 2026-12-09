@@ -32,7 +32,7 @@ Les treize tensions continues tombent à moins de $10^{-3}$ pu de celles de
 PowerFactory (1,01 ; 1,0002 ; 0,9861 ; 1,0065 ; 1,0068 pour les mêmes nœuds :
 Bb-A1, Bb-B1, Bb-B2, E1, Bm-F1). Sur DCS1, Bm-C1 est à 1,0108 pu des deux
 côtés. Les écarts restants viennent des pertes des stations, qui sont celles
-des modèles de convertisseur de g2egrid et non celles du modèle de référence
+des modèles de convertisseur de G2Egrid et non celles du modèle de référence
 (`tests/test_cigre_b4.py`).
 
 ## Ce que le réseau a fait entrer dans le moteur
@@ -74,8 +74,8 @@ aucune bifurcation
 Plus raides ($\mu < 1$), les trois stations en statisme (bus 111, 113, 114)
 s'écartent davantage de leur consigne et soulagent les deux références de
 tension (Cb-A1 au bus 102, Cm-B2 au bus 112). Dans l'atelier : bloc
-*Statisme Vdc-P* des propriétés d'une station, et carte *Statismes Vdc-P* de
-l'onglet *Limites et impédances*.
+*Statisme Vdc-P* des propriétés d'une station ; le balayage des statismes se
+lance en Python ou par l'API (`POST /api/taches/statismes`).
 
 Une île continue peut aussi avoir **plusieurs références de tension**, à des
 nœuds distincts — Cb-A1 tient 1,01 pu et Cm-B2 1,00 pu dans le même réseau,
@@ -92,7 +92,7 @@ refusées.
 - **DC/DC idéaux** : Cd-B1 (rapport 1) confond Bb-B1x et Bb-B1 ; Cd-E1
   (rapport 0,5, exactement celui des bases) vaut 1 en pu. DCS2 est ramené à la
   base 800 kV et fusionné avec DCS3 au nœud E1.
-- **Stations** : VSC à filtre LCL de g2egrid (le modèle moyen de MMC est dans
+- **Stations** : VSC à filtre LCL de G2Egrid (le modèle moyen de MMC est dans
   la variante `cigre_b4_mmc`), réglés au plus près d'un MMC : réactance de phase 0,15 pu, condensateur
   de filtre réduit, boucle de courant à 2 ms, sans anticipation de tension.
   Avec le filtre LCL et l'anticipation par défaut, DCS1 est instable dès le

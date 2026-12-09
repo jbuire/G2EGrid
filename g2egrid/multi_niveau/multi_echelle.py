@@ -39,9 +39,11 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from g2egrid.analyse import modal
-from g2egrid.reseau.catalogue import charger
 from g2egrid.elements.bus import NOEUDS_DEFAUT, R_CAUSALITE
 from g2egrid.multi_niveau.impact import bus_d_instance, equivalent_statique
+from g2egrid.reseau.catalogue import charger
+from g2egrid.reseau.tables import TABLES, Tables, assembler
+from g2egrid.reseau.zones import FAMILLES, Instance, Reseau, TransfoPoste, Zone, aplatir
 from g2egrid.scenarios.robustesse import (
     SANS_POINT_DE_FONCTIONNEMENT,
     _apparier,
@@ -49,8 +51,6 @@ from g2egrid.scenarios.robustesse import (
     _Spectre,
     _spectre,
 )
-from g2egrid.reseau.tables import TABLES, Tables, assembler
-from g2egrid.reseau.zones import FAMILLES, Instance, Reseau, TransfoPoste, Zone, aplatir
 
 __all__ = [
     "ComparaisonModes",
@@ -485,8 +485,7 @@ def _admittances_unites(t: Tables, net, lf) -> dict[int, complex]:
         b = int(r[1])
         s = complex(float(r[2]), float(r[3])) / Sb
         ajoute(b, s.conjugate() / abs(lf.V[idx[b]]) ** 2)
-    from g2egrid.elements.gfm import GFM_DEFAULT
-    from g2egrid.elements.sync_machine import SM_DEFAULT
+    from g2egrid.elements import GFM_DEFAULT, SM_DEFAULT
 
     for r in t.T_SMs:
         b, Sn = int(r[1]), float(r[2])

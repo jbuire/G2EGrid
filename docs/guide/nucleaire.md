@@ -76,7 +76,8 @@ rendu inopérant ($x'_q = 0{,}98\,x_q$).
 
 Aucune des deux thèses ne décrit la ligne d'arbre de ses machines : elles en
 donnent l'inertie totale $H$, pas sa répartition ni les raideurs. Les lignes
-viennent donc de la littérature ({mod}`g2egrid.elements.turbo_alternateur`) :
+viennent donc de la littérature (`g2egrid/equipements/lignes_arbre.json`, lues par
+{mod}`g2egrid.elements.lignes_arbre`) :
 
 | Ligne | Machine | Masses | Modes de torsion [Hz] |
 |---|---|---|---|
@@ -85,7 +86,7 @@ viennent donc de la littérature ({mod}`g2egrid.elements.turbo_alternateur`) :
 | `ARBRE_FBM` (`"fbm"`) | IEEE First Benchmark Model, 892 MVA, 3600 tr/min (thermique) | 6 | 15,71 / 20,21 / 25,55 / 32,28 / 47,46 |
 
 La ligne EPRI est publiée en unités physiques (kg·m², N·m/rad) ;
-{func}`~g2egrid.elements.turbo_alternateur.ligne_depuis_physique` la convertit en pu. La même
+{func}`~g2egrid.elements.lignes_arbre.ligne_depuis_physique` la convertit en pu. La même
 conversion, appliquée aux données physiques du FBM que donne le même rapport,
 redonne ses valeurs en pu de 1977 : c'est ce qui la valide. Ses quatre
 premiers modes sont ceux de la ligne entière ; les trois suivants opposent les
@@ -102,7 +103,7 @@ raide, pas une référence.
 
 ### Prêter une ligne à une machine dont on ne connaît que $H$
 
-{func}`~g2egrid.elements.turbo_alternateur.ligne_a_l_echelle` ramène une ligne à l'inertie d'une
+{func}`~g2egrid.elements.lignes_arbre.ligne_a_l_echelle` ramène une ligne à l'inertie d'une
 autre machine sans changer ses fréquences de torsion ni ses déformées : toutes
 les inerties, raideurs et amortissements sont multipliés par le même facteur
 (et les raideurs corrigées du changement de fréquence du réseau, pour garder

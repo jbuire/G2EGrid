@@ -8,8 +8,8 @@ et de courant et la même limitation de courant :
 | Loi | Classe | Bus continu | Synchronisation |
 |---|---|---|---|
 | `"statisme"` (défaut) | `GFM1`…`GFM4` | idéal ou dynamique | $\omega = \omega_{ref} + m_p (p_{ref} - p)$ |
-| `"dvoc"` | {class}`~g2egrid.elements.gfm.GFMdVOC` | idéal (`T_GFM1s`, `T_GFM2s`) | oscillateur virtuel dispatchable |
-| `"matching"` | {class}`~g2egrid.elements.gfm.GFMMatching` | dynamique (`T_GFM3s`, `T_GFM4s`) | $\omega = \omega_{ref}\, v_{dc}/v_{dc,ref}$ |
+| `"dvoc"` | `GFMdVOC` (`equipements/GFMdVOC.json`) | idéal (`T_GFM1s`, `T_GFM2s`) | oscillateur virtuel dispatchable |
+| `"matching"` | `GFMMatching` (`equipements/GFMMatching.json`) | dynamique (`T_GFM3s`, `T_GFM4s`) | $\omega = \omega_{ref}\, v_{dc}/v_{dc,ref}$ |
 
 La loi se choisit par le réglage `loi`, pour une famille (`GFM_PARAMS`) ou un bus
 (`PARAMS_PAR_BUS`).
@@ -221,5 +221,6 @@ idem, quasi statique     fort : +281.8 1/s (105.6 Hz)   faible :   +8.3 1/s ( 58
 - **Forme quasi statique**, à la même valeur : un mode de la boucle de tension
   diverge, vers 100 Hz, sur les deux réseaux.
 
-Le schéma-bloc `gfm_complet` ({doc}`schemas_blocs`) porte la même impédance virtuelle
-(blocs `zvd`, `zvq`, réglages `Rv`, `Lv`, `zv_dyn`).
+Le modèle à équations d'un GFM ({doc}`equipements_json`) porte la même impédance
+virtuelle (paramètres `Rv_pu`, `Lv_pu`, `zv_dyn`) : il a les mêmes valeurs propres
+que la classe native.

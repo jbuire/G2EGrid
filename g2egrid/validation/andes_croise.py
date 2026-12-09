@@ -100,7 +100,7 @@ KUNDUR_12_6 = dict(
 SANS_REGULATEURS = dict(Ka=1e-6, mp=1e6, K_PSS=0.0, KD=0.0, Rg=1e4)
 
 #: Ce que la traduction ANDES reproduit AVEC regulateurs : l'AVR et le PSS de
-#: :data:`~g2egrid.elements.sync_machine.SM_DEFAULT` restent actifs, le
+#: :data:`~g2egrid.elements.SM_DEFAULT` restent actifs, le
 #: regulateur de vitesse et l'amortissement mecanique sont neutralises comme
 #: dans :data:`SANS_REGULATEURS`. ``K_PSS`` se surcharge a la demande.
 AVR_PSS = {"mp": 1e6, "KD": 0.0, "Rg": 1e4}
@@ -224,7 +224,7 @@ def importer_andes():
 def _systeme_andes(andes, t: Tables, D, regulateurs: bool):
     """Corps de :func:`vers_andes`, ``sympy.Piecewise`` a la mode d'ANDES."""
     andes.config_logger(stream_level=40)
-    from g2egrid.elements.sync_machine import SM_DEFAULT
+    from g2egrid.elements import SM_DEFAULT
 
     ss = andes.System(default_config=True, no_output=True)
     ss.config.mva = t.Sb / 1e6

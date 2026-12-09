@@ -4,7 +4,8 @@
 
 *[Version française](README.fr.md)*
 
-**G2Egrid** is a Python tool for stability analysis of power system. Each piece of equipment
+**G2Egrid** is a Python tool for the **small-signal dq modelling** of power
+systems with a high share of power electronics. Each piece of equipment
 declares a symbolic DAE model; the network assembles them into one global
 state-space model (A, B, C, D), from which modal analysis, sensitivities,
 impedances, continuation and time-domain simulation are derived.
@@ -17,8 +18,10 @@ Python successor of the MATLAB tool G2ELIN.
 - **Models**: synchronous machines (with AVR, PSS, governor, multi-mass
   shafts), grid-forming converters (droop, virtual oscillator, matching),
   grid-following converters, MMC and VSC stations, DC grids, lines,
-  transformers, loads; user-defined equipment as **block diagrams** or as
-  **editable equations** `dx/dt = f(x, u)`.
+  transformers, loads. **Every piece of equipment is a JSON file**
+  (equations, parameters, automatic tuning, initialisation, limits, equation
+  sheet) that the loader turns into a model class: adding one means writing
+  a file. Equations are editable in place, `dx/dt = f(x, u)`.
 - **Operating point**: AC and AC/DC load flow, converter limits.
 - **Analyses**: modes, participation factors and mode shapes, sensitivities,
   residues, dq impedances and the generalised Nyquist criterion, short-circuit
@@ -31,7 +34,9 @@ Python successor of the MATLAB tool G2ELIN.
 - **A catalogue of 34 networks**: SMIB, WSCC 9-bus, Kundur two-area, IEEE 14,
   33, 39 and 118, CIGRE MV, CIGRE B4 DC grid, Nordic 44, and variants.
 - **A web workbench** that runs locally: build a network on a single-line
-  diagram or in tables, run every analysis, edit block diagrams and equations.
+  diagram or in tables, set the operating point of each piece of equipment
+  in its sheet (double-click; an R-L load by its power, R and L follow), run
+  every analysis, edit equations.
   Its interface is available **in French and in English** (FR / EN button).
 
 ## Quick start
@@ -71,8 +76,9 @@ print(ss.eig()[:5], ss.is_stable())
 
 | Path | Content |
 |---|---|
-| `g2egrid/` | the package: `noyau/` (DAE, symbolic compilation, load flow), `elements/` (equipment library, block diagrams), `reseau/` (`Network`, tables, catalogue, zones), `temporel.py`, `analyse/`, `scenarios/`, `multi_niveau/`, `formats/`, `validation/` |
+| `g2egrid/` | the package: `noyau/` (DAE, symbolic compilation, load flow), `elements/` (loader of the equipment files, nodes, equation sheets), `reseau/` (`Network`, tables, catalogue, zones), `temporel.py`, `analyse/`, `scenarios/`, `multi_niveau/`, `formats/`, `validation/` |
 | `g2egrid_api/` | the workbench: FastAPI server (`app.py`), computations without HTTP (`analyse/`), web interface (`web/`) |
+| `equipements/` | the equipment: one JSON file per class (`docs/guide/equipements_json.md`) |
 | `tests/` | the pytest suite; `tests/e2e/` drives the workbench in Chromium |
 | `reseaux/`, `reseaux_test/` | the network catalogue (`*.g2egrid.json`) and the network notebooks |
 | `docs/` | the Sphinx documentation (guide, theory, model equations, API) |
@@ -96,10 +102,10 @@ Citation metadata are in [`CITATION.cff`](CITATION.cff).
 ```bibtex
 @software{g2egrid,
   author  = {Buire, Jerome},
-  title   = {{G2Egrid}: small-signal modelling of power systems
+  title   = {{G2Egrid}: small-signal dq modelling of power systems
              with a high share of power electronics},
   year    = {2026},
-  version = {0.1.0},
+  version = {2.1.0},
   url     = {https://github.com/jbuire/g2elin_v2},
   license = {GPL-3.0-or-later}
 }

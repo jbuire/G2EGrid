@@ -44,7 +44,7 @@ CHAPITRES = [
     ("02_principes", "ch:principes", "Principes de la modélisation"),
     ("03_modeles", "ch:modeles", "Bibliothèque de modèles"),
     ("04_v2", "ch:v2", "Architecture de G2Elin V2 (MATLAB)"),
-    ("05_python", "ch:python", "Architecture du portage Python g2egrid"),
+    ("05_python", "ch:python", "Architecture du portage Python G2Egrid (paquet g2egrid)"),
     ("06_usage", "ch:usage", "Mode d'emploi"),
     ("07_exemples", "ch:exemples", "Réseaux de test"),
     ("08_sources", "ch:sources", "Source de tension, source de courant"),

@@ -1,7 +1,8 @@
 """Reseau type d'un centre de donnees alimente en MT, avec groupe de secours.
 
-Le site assemble les blocs de :mod:`g2egrid.elements.datacenter` et le groupe de
-:mod:`g2egrid.elements.groupe_electrogene` ::
+Le site assemble les blocs du centre de donnees (``RedresseurDiode``,
+``OnduleurVF``, ``BatterieDCDC``, ``ChargeACPref`` : ``g2egrid/equipements/``) et
+le ``GroupeElectrogene`` de secours ::
 
     GRID --- L_AMONT --- [2] ---+--- T_DC --- [4] RED === bus continu [10] === OND --- [5] IT
      (20 kV, IB)      (jeu de    |                          |  (capa 2 pu)             (charge a p_ref)
@@ -46,13 +47,13 @@ from g2egrid.elements import (
     RedresseurDiode,
     Transformer,
 )
-from g2egrid.elements.datacenter import reactif_commutation
 from g2egrid.noyau.loadflow import DC_SLACK
 from g2egrid.reseau.network import Network
 
 __all__ = [
     "NOMS",
     "courbe_charge_ia",
+    "reactif_commutation",
     "reseau_datacenter",
     "scenario_perte_reseau",
 ]
@@ -69,6 +70,30 @@ NOMS = {
     "onduleur": "OND",
     "charge": "IT",
 }
+
+
+def reactif_commutation(red) -> float:
+    """Le reactif [pu systeme] que le pont consomme a son point d'equilibre,
+    d'apres le deplacement du fondamental du courant du a la commutation.
+
+    Pont a diodes (angle de retard nul), empietement ``mu`` ::
+
+        Vd = Vd0.(1 + cos(mu))/2     tan(phi1) = (2.mu - sin(2.mu))/(1 - cos(2.mu))
+
+    (Kimbark, *Direct current transmission*, ch. 3 ; la forme exacte du
+    fondamental, que ``tests/test_datacenter.py`` verifie par serie de Fourier
+    du courant de phase). ``red`` doit avoir son equilibre."""
+    p = red.pdict
+    idc = float(red.x0[red.states.index("idc")])
+    noms = red.input_names()
+    V = float(np.hypot(red.u0[noms.index("vd_t")], red.u0[noms.index("vq_t")]))
+    Vr = p["kv"] * V
+    v_pont = Vr - np.pi * p["Xcom"] / 6 * idc
+    mu = float(np.arccos(np.clip(2.0 * v_pont / Vr - 1.0, -1.0, 1.0)))
+    if mu < 1e-9:
+        return 0.0
+    tphi = (2.0 * mu - np.sin(2.0 * mu)) / (1.0 - np.cos(2.0 * mu))
+    return float(p["kS"] * v_pont * idc * tphi)
 
 
 def reseau_datacenter(

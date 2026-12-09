@@ -8,21 +8,32 @@ modele comme on le dessine : par SOUS-SYSTEME (repere, synchronisation,
 boucles externes, boucle de courant, onduleur et filtre, bus continu), avec
 ses signaux intermediaires nommes (``i_sd*``, ``m_d``, ``omega``...).
 
-LA FICHE NE PEUT PAS DERIVER DU MODELE. Ses equations sont ecrites ici, a la
-main, mais :func:`verifier` substitue chaque signal intermediaire par sa
-definition et compare le resultat au modele compile, etat par etat, variable
-algebrique par variable algebrique, sortie par sortie : la difference doit
-etre nulle, exactement (``tests/test_fiches.py``). La fiche decrit le
-fonctionnement LIBRE -- limitation de courant inactive (``mode_lim = 0``),
-convertisseur en service (``bloque = 0``) -- et le dit ; les modes discrets
-sont decrits en texte.
+LA FICHE S'ECRIT DANS LE FICHIER DE L'EQUIPEMENT : la section ``fiche`` de
+``g2egrid/equipements/<nom>.json`` (guide : ``docs/guide/equipements_json.md``)
+range ses blocs dans l'ordre, chacun avec son titre, son texte et ses lignes
+-- un signal intermediaire (``{"signal": "isd_ref", "expr": ...}``), une
+variable algebrique du modele (``"algebrique"``), la derivee d'un etat
+(``{"etat": "isd", "derivee": ...}``) ou une sortie (``"sortie"``). Une
+expression lit les noms du modele et les signaux definis plus haut ; elle
+est relue operateur par operateur, comme l'aurait ecrite du code Python, et
+l'affichage garde l'ordre ecrit des termes. Ce module ne contient AUCUNE
+equation d'equipement : il lit, verifie et met en forme.
 
-Un modele sans fiche ecrite a la main en recoit une generique : ses
-equations compilees, rangees en etats, variables algebriques et sorties.
+LA FICHE NE PEUT PAS DERIVER DU MODELE. :func:`verifier` substitue chaque
+signal intermediaire par sa definition et compare le resultat au modele
+compile, etat par etat, variable algebrique par variable algebrique, sortie
+par sortie : la difference doit etre nulle, exactement
+(``tests/test_fiches.py``). La fiche decrit le fonctionnement LIBRE --
+limitation de courant inactive (``mode_lim = 0``), convertisseur en service
+(``bloque = 0``) -- et le dit ; les modes discrets sont decrits en texte.
+
+Un modele sans fiche en recoit une generique : ses equations compilees,
+rangees en etats, variables algebriques et sorties.
 
 - :func:`fiche` : la fiche d'une classe, en MathML (affichage navigateur),
   LaTeX et texte ;
-- :func:`verifier` : l'ecart entre la fiche et le modele compile.
+- :func:`verifier` : l'ecart entre la fiche et le modele compile ;
+- :func:`fiche_de` : la section ``fiche`` du fichier d'une classe.
 """
 
 from __future__ import annotations
@@ -34,10 +45,18 @@ from dataclasses import dataclass, field
 
 import sympy as sp
 
+from g2egrid.elements import chargeur
 from g2egrid.elements.equations import _classe, _symboles
 
-__all__ = ["FICHES", "fiche", "mathml_symbole", "symbole_affiche", "verifier"]
-
+__all__ = [
+    "FICHES",
+    "SCHEMAS",
+    "fiche",
+    "fiche_de",
+    "mathml_symbole",
+    "symbole_affiche",
+    "verifier",
+]
 
 # ------------------------------------------------------------------ symboles
 #: noms de modele -> nom d'affichage (sympy le met en indices/exposants)
@@ -261,441 +280,65 @@ LIBRE = (
 )
 
 
-def _sur(e, v):
-    """``e / v``, sans le ``/ 1`` d'un bus continu ideal."""
-    return e if v == 1 else e / v
+# ------------------------------------------------------- lecture du JSON
+#: les genres de ligne d'une fiche -> genre de :class:`Ligne`
+_GENRES = {"signal": "def", "algebrique": "alg", "etat": "etat", "sortie": "sortie"}
 
 
-def _park(r: _Redaction, angle, titre: str, texte: str):
-    s = r.s
-    b = r.bloc(titre, texte)
-    ct, st = sp.cos(angle - s.theta_g), sp.sin(angle - s.theta_g)
-    vgd = r.signal(b, "v_gd", s.vd_t * ct + s.vq_t * st)
-    vgq = r.signal(b, "v_gq", -s.vd_t * st + s.vq_t * ct)
-    return vgd, vgq, ct, st
+def fiche_de(nom_ou_classe) -> dict | None:
+    """La section ``fiche`` du fichier de l'equipement (``None`` : pas de
+    fiche ecrite, ou une classe qui ne vient pas d'un fichier)."""
+    nom = getattr(nom_ou_classe, "__name__", nom_ou_classe)
+    spec = chargeur.modele_de(str(nom))
+    f = (spec or {}).get("fiche")
+    return f if isinstance(f, dict) and f.get("blocs") else None
 
 
-def _lcl(r: _Redaction, w, md, mq, vdc, vgd, vgq) -> Bloc:
-    s = r.s
-    b = r.bloc(
-        "Onduleur et filtre LCL",
-        "L'onduleur moyen fabrique m.v_dc ; le filtre R1-L1 / C_f / R2-L2 "
-        "relie cette tension au bus, dans le repere tournant a la pulsation "
-        "du convertisseur (termes de couplage en ω).",
-    )
-    e_d, e_q = (md, mq) if vdc == 1 else (md * vdc, mq * vdc)
-    r.etat(
-        b,
-        "isd",
-        (s.wb / s.L1_pu) * (e_d - s.ved - s.R1_pu * s.isd + w * s.L1_pu * s.isq),
-    )
-    r.etat(
-        b,
-        "isq",
-        (s.wb / s.L1_pu) * (e_q - s.veq - s.R1_pu * s.isq - w * s.L1_pu * s.isd),
-    )
-    r.etat(b, "ved", (s.wb / s.C_pu) * (s.isd - s.igd + w * s.C_pu * s.veq))
-    r.etat(b, "veq", (s.wb / s.C_pu) * (s.isq - s.igq - w * s.C_pu * s.ved))
-    r.etat(
-        b,
-        "igd",
-        (s.wb / s.L2_pu) * (s.ved - vgd - s.R2_pu * s.igd + w * s.L2_pu * s.igq),
-    )
-    r.etat(
-        b,
-        "igq",
-        (s.wb / s.L2_pu) * (s.veq - vgq - s.R2_pu * s.igq - w * s.L2_pu * s.igd),
-    )
-    return b
+def _lire(r: _Redaction, f: dict, nom: str, spec) -> None:
+    """Les blocs de la fiche ``f`` de ``nom``, relus dans ``r`` : chaque
+    expression est construite sur les symboles du modele et les signaux
+    deja definis, operateur par operateur (l'ordre ecrit des termes reste
+    celui du fichier quand l'evaluation automatique est coupee)."""
+    noms_modele = {
+        "etat": spec.states,
+        "algebrique": spec.algebs,
+        "sortie": spec.outputs,
+    }
+    env = dict(vars(r.s))
+    for bloc in f["blocs"]:
+        if not isinstance(bloc, dict) or not isinstance(bloc.get("titre"), str):
+            raise chargeur.EquipementInvalide(f"{nom} : fiche : un bloc sans titre")
+        b = r.bloc(bloc["titre"], str(bloc.get("texte") or ""))
+        for li in bloc.get("lignes") or []:
+            genres = [g for g in _GENRES if g in li] if isinstance(li, dict) else []
+            if len(genres) != 1:
+                raise chargeur.EquipementInvalide(
+                    f"{nom} : fiche, bloc {b.titre!r} : chaque ligne est un "
+                    f"signal, une algebrique, un etat ou une sortie : {li!r}"
+                )
+            genre = genres[0]
+            n = li[genre]
+            if genre in noms_modele and n not in noms_modele[genre]:
+                raise chargeur.EquipementInvalide(
+                    f"{nom} : fiche : {n!r} n'est pas un(e) {genre} du modele"
+                )
+            texte = li.get("derivee" if genre == "etat" else "expr")
+            e = chargeur._symbolique(texte, env, f"{nom} : fiche : {n}")
+            if genre == "signal":
+                env[n] = r.signal(b, n, e)
+            else:
+                b.lignes.append(Ligne(_GENRES[genre], n, e))
 
 
-def _raccordement(r: _Redaction, ct, st, port_dc=None, i=None) -> None:
-    s = r.s
-    i_d, i_q = i if i is not None else (s.igd, s.igq)
-    b = r.bloc(
-        "Raccordement au reseau",
-        "Le courant injecte au bus, ramene du repere du convertisseur au "
-        "repere global et de la base convertisseur a la base systeme (k_S).",
-    )
-    r.sortie(b, "id_t", s.kS * (i_d * ct - i_q * st))
-    r.sortie(b, "iq_t", s.kS * (i_d * st + i_q * ct))
-    if port_dc is not None:
-        r.sortie(b, "i_dc", port_dc)
+def _fiches() -> dict[str, dict]:
+    return {nom: f for nom in chargeur.classes() if (f := fiche_de(nom)) is not None}
 
 
-# ----------------------------------------------------------------------- GFL
-def _gfl(r: _Redaction, variante: str) -> None:
-    s = r.s
-    vgd, vgq, ct, st = _park(
-        r,
-        s.theta_pll,
-        "Changement de repere (angle de la PLL)",
-        "La tension du bus est lue dans le repere dq de la PLL.",
-    )
-    b = r.bloc("Puissances mesurees", "Aux bornes du condensateur de filtre.")
-    pe = r.signal(b, "p_e", s.ved * s.igd + s.veq * s.igq)
-    qe = r.signal(b, "q_e", -s.ved * s.igq + s.veq * s.igd)
+#: les classes qui ont une fiche ecrite (dans leur fichier), et cette fiche
+FICHES = _fiches()
 
-    b = r.bloc(
-        "PLL",
-        "Synchronisation : la PLL annule v_eq, la tension du condensateur sur "
-        "l'axe q, par un correcteur PI dont la sortie est la pulsation.",
-    )
-    r.alg(b, "w_pll", s.M_pll + s.Kppll * s.veq + s.wff)
-    r.etat(b, "M_pll", s.Kipll * s.veq)
-    r.etat(b, "theta_pll", s.wb * (s.w_pll - s.w_ref))
-
-    if variante == "GFL1":
-        b = r.bloc(
-            "Boucles externes P et Q",
-            "Deux correcteurs PI fixent les consignes de courant a partir des "
-            "consignes de puissance.",
-        )
-        isd_r = r.signal(b, "isd_ref", s.Kpp * (s.p_ref - pe) + s.M_d)
-        r.etat(b, "M_d", s.Kip * (s.p_ref - pe))
-        vdc = 1
-    else:
-        v = s.vdc if variante == "GFL2" else s.v_dc
-        b = r.bloc(
-            "Boucles externes v_dc et Q",
-            "La boucle de tension continue fixe le courant actif : c'est "
-            "elle qui renvoie au reseau ce que le bus continu recoit. Sans "
-            "integrateur (K_idc = 0), c'est un statisme de pente K_pdc.",
-        )
-        isd_r = r.signal(b, "isd_ref", s.Kpdc * (v - s.vdc_ref) + s.M_d)
-        r.etat(b, "M_d", s.Kidc * (v - s.vdc_ref))
-        vdc = v
-    isq_r = r.signal(b, "isq_ref", s.Kpq * (qe - s.q_ref) + s.M_q)
-    r.etat(b, "M_q", s.Kiq * (qe - s.q_ref))
-
-    b = r.bloc(
-        "Boucle de courant",
-        "Correcteur PI, decouplage des axes (ω_ff.L1) et anticipation de la "
-        "tension du condensateur (K_ffv) ; la modulation divise par v_dc.",
-    )
-    r.alg(
-        b,
-        "md",
-        _sur(
-            s.KpCL * (isd_r - s.isd)
-            + s.Kffv * s.ved
-            - s.wff * s.L1_pu * s.isq
-            + s.M_CLd,
-            vdc,
-        ),
-    )
-    r.alg(
-        b,
-        "mq",
-        _sur(
-            s.KpCL * (isq_r - s.isq)
-            + s.Kffv * s.veq
-            + s.wff * s.L1_pu * s.isd
-            + s.M_CLq,
-            vdc,
-        ),
-    )
-    r.etat(b, "M_CLd", s.KiCL * (isd_r - s.isd))
-    r.etat(b, "M_CLq", s.KiCL * (isq_r - s.isq))
-
-    _lcl(r, s.w_pll, s.md, s.mq, vdc, vgd, vgq)
-
-    port = None
-    if variante == "GFL2":
-        b = r.bloc(
-            "Bus continu",
-            "Le condensateur continu recoit le courant de la source, moins "
-            "celui qu'appelle l'onduleur (m.i_s) et la fuite G_dc ; la source "
-            "suit sa consigne avec la constante T_dc.",
-        )
-        r.etat(
-            b,
-            "vdc",
-            (s.wb / s.Cdc_pu)
-            * (s.idc - s.Gdc_pu * s.vdc - s.md * s.isd - s.mq * s.isq),
-        )
-        r.etat(b, "idc", (s.idc_ref - s.idc) / s.Tdc)
-    elif variante == "GFL2DC":
-        port = -s.kS * s.kVdc * (s.Gdc_pu * s.v_dc + s.md * s.isd + s.mq * s.isq)
-    _raccordement(r, ct, st, port)
-
-
-# ----------------------------------------------------------------------- GFM
-def _gfm(r: _Redaction, c) -> None:
-    s = r.s
-    nom = c.__name__
-    dc_interne = nom in ("GFM3", "GFM4", "GFMMatching")
-    port = nom in ("GFM3DC", "GFM4DC")
-    vgd, vgq, ct, st = _park(
-        r,
-        s.theta,
-        "Changement de repere (angle du formeur)",
-        "Le formeur impose son propre angle θ : la tension du bus est lue "
-        "dans SON repere.",
-    )
-    b = r.bloc(
-        "Mesure des puissances",
-        "Puissances aux bornes du condensateur, filtrees au premier ordre.",
-    )
-    p = r.signal(b, "p_e", s.ved * s.igd + s.veq * s.igq)
-    q = r.signal(b, "q_e", -s.ved * s.igq + s.veq * s.igd)
-    if nom != "GFMMatching":
-        r.etat(b, "pm", s.wf_p * (p - s.pm))
-    r.etat(b, "qm", s.wf_q * (q - s.qm))
-
-    if nom == "GFMdVOC":
-        b = r.bloc(
-            "Synchronisation : oscillateur virtuel (dVOC)",
-            "La pulsation et l'amplitude V_r de l'oscillateur suivent les "
-            "puissances normalisees par V_r^2.",
-        )
-        v2 = s.ve_ref**2
-        w = r.signal(b, "w", s.w_ref + s.eta * (s.p_ref / v2 - s.pm / s.Vr**2))
-        r.etat(
-            b,
-            "Vr",
-            s.wb
-            * s.eta
-            * ((s.q_ref / v2 - s.qm / s.Vr**2) + s.alpha * (v2 - s.Vr**2) / v2)
-            * s.Vr,
-        )
-    elif nom == "GFMMatching":
-        b = r.bloc(
-            "Synchronisation : appariement (matching)",
-            "La pulsation est l'image de la tension continue : le "
-            "condensateur continu tient le role de l'inertie.",
-        )
-        w = r.signal(b, "w", s.w_ref * s.vdc / s.vdc_ref)
-    elif c.second_order_droop:
-        b = r.bloc(
-            "Synchronisation : statisme P-f du 2e ordre",
-            "L'ecart de pulsation suit le statisme m_p avec la coupure ω_c "
-            "(inertie virtuelle).",
-        )
-        w = r.signal(b, "w", s.Dw + s.w_ref)
-        r.etat(b, "Dw", s.mp * s.wc * (s.p_ref - s.pm) - s.wc * s.Dw)
-    else:
-        b = r.bloc(
-            "Synchronisation : statisme P-f",
-            "La pulsation du formeur baisse quand sa puissance depasse sa consigne.",
-        )
-        w = r.signal(b, "w", s.mp * (s.p_ref - s.pm) + s.w_ref)
-    r.etat(b, "theta", s.wb * (w - s.w_ref))
-
-    b = r.bloc(
-        "Boucle de tension",
-        "Consigne de tension du condensateur : la f.e.m. virtuelle (statisme "
-        "Q-V ; dVOC : l'amplitude V_r) moins la chute dans l'impedance "
-        "virtuelle R_v + j.L_v -- dynamique (zv_dyn = 1 : la chute sur L2 a "
-        "l'echelle L_v/L2) ou quasi statique (zv_dyn = 0) ; nulle par defaut. "
-        "Correcteur PI, anticipation du courant reseau (K_ffi) et decouplage "
-        "(ω_ff.C_f).",
-    )
-    if nom == "GFMdVOC":
-        e_r = s.Vr
-    else:
-        e_r = r.signal(b, "e_ref", s.ve_ref + (s.q_ref - s.qm) * s.nq)
-    kqs = (1 - s.zv_dyn) * w * s.Lv_pu
-    kdyn = s.zv_dyn * s.Lv_pu / s.L2_pu
-    dzd = r.signal(
-        b,
-        "dv_vd",
-        s.Rv_pu * s.igd - kqs * s.igq + kdyn * (s.ved - vgd - s.R2_pu * s.igd),
-    )
-    dzq = r.signal(
-        b,
-        "dv_vq",
-        s.Rv_pu * s.igq + kqs * s.igd + kdyn * (s.veq - vgq - s.R2_pu * s.igq),
-    )
-    ved_r = r.signal(b, "ved_ref", e_r - dzd)
-    veq_r = r.signal(b, "veq_ref", -dzq)
-    isd_r = r.signal(
-        b,
-        "isd_ref",
-        s.KpVL * (ved_r - s.ved) + s.M_VLd + s.Kffi * s.igd - s.wff * s.C_pu * s.veq,
-    )
-    isq_r = r.signal(
-        b,
-        "isq_ref",
-        s.KpVL * (veq_r - s.veq) + s.M_VLq + s.Kffi * s.igq + s.wff * s.C_pu * s.ved,
-    )
-    r.etat(b, "M_VLd", s.KiVL * (ved_r - s.ved))
-    r.etat(b, "M_VLq", s.KiVL * (veq_r - s.veq))
-
-    vdc = s.vdc if dc_interne else (s.v_dc if port else 1)
-    b = r.bloc(
-        "Boucle de courant",
-        "Correcteur PI, decouplage (ω_ff.L1) et anticipation de la tension "
-        "du condensateur (K_ffv) ; la modulation divise par v_dc.",
-    )
-    md = r.signal(
-        b,
-        "md",
-        _sur(
-            s.KpCL * (isd_r - s.isd)
-            + s.Kffv * s.ved
-            - s.wff * s.L1_pu * s.isq
-            + s.M_CLd,
-            vdc,
-        ),
-    )
-    mq = r.signal(
-        b,
-        "mq",
-        _sur(
-            s.KpCL * (isq_r - s.isq)
-            + s.Kffv * s.veq
-            + s.wff * s.L1_pu * s.isd
-            + s.M_CLq,
-            vdc,
-        ),
-    )
-    r.etat(b, "M_CLd", s.KiCL * (isd_r - s.isd))
-    r.etat(b, "M_CLq", s.KiCL * (isq_r - s.isq))
-
-    _lcl(r, w, md, mq, vdc, vgd, vgq)
-
-    courant_port = None
-    if dc_interne:
-        b = r.bloc(
-            "Bus continu",
-            "La source continue suit la consigne i_dc* (puissance programmee "
-            "et regulation proportionnelle de v_dc) avec la constante T_dc ; "
-            "le condensateur recoit sa difference avec le courant appele.",
-        )
-        idc_r = r.signal(
-            b, "idc_ref", s.p_ref / s.vdc_ref + s.Kpdc * (s.vdc_ref - s.vdc)
-        )
-        r.etat(
-            b,
-            "vdc",
-            (s.wb / s.Cdc_pu) * (s.idc - s.Gdc_pu * s.vdc - md * s.isd - mq * s.isq),
-        )
-        r.etat(b, "idc", (idc_r - s.idc) / s.Tdc)
-    elif port:
-        courant_port = -s.kS * s.kVdc * (s.Gdc_pu * s.v_dc + md * s.isd + mq * s.isq)
-    _raccordement(r, ct, st, courant_port)
-
-
-# ----------------------------------------------------------------------- MMC
-def _mmc(r: _Redaction, c) -> None:
-    s = r.s
-    vgd, vgq, ct, st = _park(
-        r,
-        s.theta_pll,
-        "Changement de repere (angle de la PLL)",
-        "La tension du bus est lue dans le repere dq de la PLL.",
-    )
-    b = r.bloc("PLL", "La PLL annule v_gq, la tension du bus sur l'axe q.")
-    w_pll = r.signal(b, "w_pll", s.M_pll + s.Kppll * vgq + s.wff)
-    r.etat(b, "M_pll", s.Kipll * vgq)
-    r.etat(b, "theta_pll", s.wb * (w_pll - s.w_ref))
-
-    b = r.bloc(
-        "Boucles externes v_dc et Q",
-        "Sur la tension continue MESUREE ET FILTREE (T_vdc) ; sans "
-        "integrateur, la boucle de tension continue est un statisme.",
-    )
-    pe = r.signal(b, "p_e", vgd * s.isd + vgq * s.isq)
-    qe = r.signal(b, "q_e", vgq * s.isd - vgd * s.isq)
-    r.etat(b, "vdc_f", (s.v_dc - s.vdc_f) / s.T_vdc)
-    isd_r = r.signal(b, "isd_ref", s.Kpdc * (s.vdc_f - s.vdc_ref) + s.M_d)
-    isq_r = r.signal(b, "isq_ref", s.Kpq * (qe - s.q_ref) + s.M_q)
-    r.etat(b, "M_d", s.Kidc * (s.vdc_f - s.vdc_ref))
-    r.etat(b, "M_q", s.Kiq * (qe - s.q_ref))
-
-    b = r.bloc(
-        "Boucle de courant alternatif",
-        "Les bras fabriquent la tension e commandee (modulation compensee).",
-    )
-    e_d = r.signal(
-        b,
-        "e_d",
-        s.KpCL * (isd_r - s.isd) + s.M_CLd + s.Kffv * vgd - s.wff * s.L1_pu * s.isq,
-    )
-    e_q = r.signal(
-        b,
-        "e_q",
-        s.KpCL * (isq_r - s.isq) + s.M_CLq + s.Kffv * vgq + s.wff * s.L1_pu * s.isd,
-    )
-    r.etat(b, "M_CLd", s.KiCL * (isd_r - s.isd))
-    r.etat(b, "M_CLq", s.KiCL * (isq_r - s.isq))
-
-    b = r.bloc("Cote alternatif", "L1 = Lc + Larm/2, R1, jusqu'au bus.")
-    r.etat(
-        b,
-        "isd",
-        (s.wb / s.L1_pu) * (e_d - vgd - s.R1_pu * s.isd + w_pll * s.L1_pu * s.isq),
-    )
-    r.etat(
-        b,
-        "isq",
-        (s.wb / s.L1_pu) * (e_q - vgq - s.R1_pu * s.isq - w_pll * s.L1_pu * s.isd),
-    )
-
-    if c.regule:
-        b = r.bloc(
-            "Cote continu et energie (regulee)",
-            "La boucle d'energie fixe la consigne de courant continu, "
-            "anticipee par la puissance mesuree ; la boucle de courant "
-            "continu fabrique la tension des bras v_z.",
-        )
-        idc_r = r.signal(b, "idc_ref", pe + s.KpW * (s.W0 - s.W) + s.M_W)
-        v_z = r.signal(b, "v_z", s.v_dc - (s.KpZ * (idc_r - s.idc) + s.M_z))
-        r.etat(b, "M_z", s.KiZ * (idc_r - s.idc))
-        r.etat(b, "M_W", s.KiW * (s.W0 - s.W))
-    else:
-        b = r.bloc(
-            "Cote continu et energie (libre)",
-            "La tension continue des bras est la somme des tensions des "
-            "condensateurs des sous-modules : vue du continu, la station est "
-            "L_dc en serie avec leur capacite equivalente (2.W_0).",
-        )
-        v_z = r.signal(b, "v_z", sp.sqrt(s.W / s.W0))
-    p_ac = e_d * s.isd + e_q * s.isq
-    r.etat(b, "idc", (s.wb / s.Ldc_pu) * (s.v_dc - v_z - s.Rdc_pu * s.idc))
-    r.etat(b, "W", v_z * s.idc - p_ac)
-    _raccordement(r, ct, st, -s.kS * s.kVdc * s.idc, (s.isd, s.isq))
-
-
-#: les classes qui ont une fiche ecrite, et sa redaction
-FICHES = {
-    "GFL1": lambda r, c: _gfl(r, "GFL1"),
-    "GFL2": lambda r, c: _gfl(r, "GFL2"),
-    "GFL2DC": lambda r, c: _gfl(r, "GFL2DC"),
-    **{
-        n: _gfm
-        for n in (
-            "GFM1",
-            "GFM2",
-            "GFM3",
-            "GFM4",
-            "GFM3DC",
-            "GFM4DC",
-            "GFMdVOC",
-            "GFMMatching",
-        )
-    },
-    "MMC": _mmc,
-    "MMCEnergie": _mmc,
-}
-
-#: le schema (electrique et de commande) que l'interface dessine
-SCHEMAS = {
-    "GFL1": "gfl_pq",
-    "GFL2": "gfl_vdc",
-    "GFL2DC": "gfl_vdc_port",
-    "GFM1": "gfm",
-    "GFM2": "gfm2",
-    "GFM3": "gfm_dc",
-    "GFM4": "gfm2_dc",
-    "GFM3DC": "gfm_port",
-    "GFM4DC": "gfm2_port",
-    "GFMdVOC": "gfm_dvoc",
-    "GFMMatching": "gfm_matching",
-    "MMC": "mmc",
-    "MMCEnergie": "mmc_energie",
-}
+#: le schema (electrique et de commande) que chaque fiche nomme
+SCHEMAS = {nom: f["schema"] for nom, f in FICHES.items() if f.get("schema")}
 
 
 def _base(c) -> type:
@@ -709,9 +352,9 @@ def _rediger(c) -> _Redaction:
     spec = c.spec()
     s = _symboles(spec)
     r = _Redaction(s)
-    redac = FICHES.get(c.__name__)
-    if redac is not None:
-        redac(r, c)
+    ecrite = fiche_de(c)
+    if ecrite is not None:
+        _lire(r, ecrite, c.__name__, spec)
         return r
     f, g, h = spec.equations(s)
     b = r.bloc("Equations d'etat", "dx/dt = f(x, z, u)")
@@ -748,9 +391,9 @@ def verifier(nom_ou_classe) -> dict[str, sp.Expr]:
         for n in ("mode_lim", "mode_vsat", "bloque", "kRv")
         if hasattr(s, n)
     }
-    r = _rediger(c)
-    if c.__name__ not in FICHES:
+    if fiche_de(c) is None:
         return {}
+    r = _rediger(c)
     modele = {("etat", n): e for n, e in zip(spec.states, f)}
     modele |= {("sortie", n): e for n, e in zip(spec.outputs, h)}
     algs = dict(zip(spec.algebs, g))
@@ -841,7 +484,7 @@ def fiche(nom_ou_classe) -> dict:
     # L'affichage garde l'ordre REDIGE des termes (i* - i, et non -i + i*) :
     # les expressions sont construites sans evaluation. La verification, elle,
     # travaille sur la forme evaluee (:func:`verifier`).
-    ecrite = c.__name__ in FICHES
+    ecrite = fiche_de(c)
     with sp.evaluate(False) if ecrite else contextlib.nullcontext():
         r = _rediger(c)
     blocs = []
@@ -893,9 +536,9 @@ def fiche(nom_ou_classe) -> dict:
     return {
         "classe": c.__name__,
         "resume": resume.replace("``", ""),
-        "ecrite": ecrite,
-        "hypotheses": LIBRE if ecrite else "",
-        "schema": SCHEMAS.get(c.__name__),
+        "ecrite": ecrite is not None,
+        "hypotheses": ecrite.get("hypotheses", LIBRE) if ecrite else "",
+        "schema": ecrite.get("schema") if ecrite else None,
         "etats": list(spec.states),
         "blocs": blocs,
         "legende": legende,

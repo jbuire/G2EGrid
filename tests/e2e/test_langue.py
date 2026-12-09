@@ -76,10 +76,11 @@ def test_bascule_traduit_puis_rend_le_francais_a_l_identique(serveur, navigateur
         "Operating point",
         "Modes",
         "Time domain",
-        "Blocks",
+        "Catalogue",
         "Code",
     ):
         assert attendu in onglets, onglets
+    assert "Blocks" not in onglets, "l'onglet des schemas-blocs a disparu"
     for mot in (
         "Charger",
         "Enregistrer",

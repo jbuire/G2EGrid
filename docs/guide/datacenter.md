@@ -57,7 +57,7 @@ l'approximation `cos φ ≈ Vd/Vd0` surestime `tan φ` de 6 %). `Xcom` est expri
 dans la base alternative du pont, `kv` jouant le rôle d'un transformateur idéal
 entre le bus et le pont. Le modèle garde `Q = tphi·P` avec `tphi` calé au point
 de fonctionnement ;
-{func}`~g2egrid.elements.datacenter.reactif_commutation` en donne la valeur
+{func}`~g2egrid.datacenter.reactif_commutation` en donne la valeur
 physique, que {func}`~g2egrid.datacenter.reseau_datacenter` impose au load flow
 (`tphi = 0,1455` à pleine charge pour `Xcom = 0,03`).
 

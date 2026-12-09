@@ -1,0 +1,100 @@
+{
+ "genre": "equipement",
+ "nom": "RedresseurDiode",
+ "titre": "Redresseur a diodes (modele moyen dq)",
+ "description": "Pont de diodes triphase, modele MOYEN dans le repere dq : tension continue Vr = kv.|V| diminuee de la chute de commutation (Rcom = pi.Xcom/6), courant continu dans l'inductance de lissage et de commutation (Lt = Ld + pi^2.Xcom/9), courant alternatif en phase avec la tension au deplacement tphi pres. La conduction est une caracteristique lisse (rayon eps_v) : le pont bloque eteint son courant sans evenement. kv et tphi sont cales au point du load flow.",
+ "classe": {
+  "catalogue": false,
+  "hors_catalogue": "il se pose avec le centre de donnees (g2egrid.datacenter) : son port alternatif n'a pas de consigne a caler",
+  "constructeur": {"bus": ["bus", "bus_dc"], "arguments": ["Sn", "Sb", "wb"], "options": {"Rdc": 0.005, "Xcom": 0.03, "Ld": 0.1, "eps_v": 0.001}},
+  "attributs": {"Sn": "float(Sn)", "Sb": "float(Sb)"},
+  "attributs_classe": {"modes_dc": ["PQ", "VdcQ"]}
+ },
+ "reglages": [
+  {"erreur": "{nom}: Rdc = {Rdc} ; resistance continue non physique", "si": "float(Rdc) <= 0.0"},
+  {"erreur": "{nom}: Ld et eps_v doivent etre > 0", "si": "float(Ld) <= 0.0 or float(eps_v) <= 0.0"},
+  {"nom": "kS", "expr": "Sn/Sb"},
+  {"nom": "kv", "expr": "1.0"},
+  {"nom": "tphi", "expr": "0.0"}
+ ],
+ "parametres_modele": ["kS", "kv", "Rdc", "Xcom", "Ld", "tphi", "wb", "eps_v"],
+ "ports": [
+  {"nom": "t", "type": "AC"},
+  {"nom": "dc", "type": "DC"}
+ ],
+ "consignes": [],
+ "etats": [
+  {"nom": "idc", "derivee": "(wb/Lt)*((x + sqrt(x**2 + eps_v**2))/2 - (Rdc + Rcom)*idc)"}
+ ],
+ "algebriques": [],
+ "definitions": [
+  {"nom": "V2", "expr": "vd_t**2 + vq_t**2"},
+  {"nom": "V", "expr": "sqrt(V2)"},
+  {"nom": "Rcom", "expr": "pi*Xcom/6"},
+  {"nom": "Lt", "expr": "Ld + pi**2*Xcom/9"},
+  {"nom": "Vr", "expr": "kv*V"},
+  {"nom": "x", "expr": "Vr - v_dc"},
+  {"nom": "P_ac", "expr": "(Vr - Rcom*idc)*idc"},
+  {"nom": "Q_ac", "expr": "tphi*P_ac"},
+  {"nom": "ref_d", "expr": "(P_ac*vd_t + Q_ac*vq_t)/V2"},
+  {"nom": "ref_q", "expr": "(P_ac*vq_t - Q_ac*vd_t)/V2"}
+ ],
+ "sorties": [
+  {"nom": "id_t", "expr": "-kS*ref_d"},
+  {"nom": "iq_t", "expr": "-kS*ref_q"},
+  {"nom": "i_dc", "expr": "kS*idc"},
+  {"nom": "p", "expr": "kS*P_ac"},
+  {"nom": "q", "expr": "kS*Q_ac"},
+  {"nom": "vr", "expr": "Vr"},
+  {"nom": "idc_out", "expr": "idc"}
+ ],
+ "initialisation": [
+  {"nom": "V", "expr": "V_t"},
+  {"nom": "vdc", "expr": "float(real(V_dc))"},
+  {"nom": "P", "expr": "-real(complex(S_t))/kS"},
+  {"nom": "Q", "expr": "-imag(complex(S_t))/kS"},
+  {"erreur": "{nom}: tension nulle a un port du redresseur", "si": "abs(V) < 1e-9 or vdc < 1e-9"},
+  {"nom": "eps", "expr": "eps_v"},
+  {"nom": "Rcom", "expr": "pi*Xcom/6"},
+  {"nom": "Rd", "expr": "Rdc + Rcom"},
+  {"nom": "discr", "expr": "vdc**2 + 4.0*Rdc*(P + eps**2/(4.0*Rd))"},
+  {"erreur": "{nom}: puissance {P:.4g} pu impossible a la tension continue {vdc:.4g} pu (resistance Rdc trop forte)", "si": "discr < 0.0"},
+  {"nom": "idc", "expr": "(-vdc + sqrt(discr))/(2.0*Rdc)"},
+  {"nom": "g", "expr": "max(Rd*idc, 1e-12)"},
+  {"nom": "Vr", "expr": "vdc + g - eps**2/(4.0*g)"},
+  {"recale": "kv", "expr": "Vr/abs(V)"},
+  {"recale": "tphi", "expr": "Q/P if P > 1e-9 else 0.0"}
+ ],
+ "load_flow": {
+  "type": "convertisseur",
+  "modes": ["PQ", "VdcQ"]
+ },
+ "descriptions": {
+  "V2": {"fr": "carre du module de la tension du bus [pu]", "en": "squared magnitude of the bus voltage [pu]"},
+  "V": {"fr": "module de la tension du bus [pu]", "en": "bus voltage magnitude [pu]"},
+  "Rcom": {"fr": "resistance de commutation, pi.Xcom/6 [pu continu]", "en": "commutation resistance, pi.Xcom/6 [DC pu]"},
+  "Lt": {"fr": "inductance continue totale, lissage et commutation [pu continu]", "en": "total DC inductance, smoothing and commutation [DC pu]"},
+  "Vr": {"fr": "tension redressee a vide, kv.|V| [pu]", "en": "no-load rectified voltage, kv.|V| [pu]"},
+  "x": {"fr": "ecart entre la tension redressee et la tension continue [pu]", "en": "difference between the rectified and the DC voltage [pu]"},
+  "P_ac": {"fr": "puissance alternative consommee par le pont [pu]", "en": "AC power drawn by the bridge [pu]"},
+  "Q_ac": {"fr": "puissance reactive consommee par le pont [pu]", "en": "reactive power drawn by the bridge [pu]"},
+  "ref_d": {"fr": "courant alternatif appele, axe D [pu]", "en": "AC current drawn, D axis [pu]"},
+  "ref_q": {"fr": "courant alternatif appele, axe Q [pu]", "en": "AC current drawn, Q axis [pu]"},
+  "kS": {"fr": "rapport des puissances Sn/Sb : base de l'equipement vers base du reseau", "en": "power ratio Sn/Sb: from equipment base to network base"},
+  "kv": {"fr": "rapport de tension du pont, recale au point de fonctionnement", "en": "bridge voltage ratio, set at the operating point"},
+  "Rdc": {"fr": "resistance continue (cuivre et diodes) [pu]", "en": "DC resistance (copper and diodes) [pu]"},
+  "Xcom": {"fr": "reactance de commutation [pu]", "en": "commutation reactance [pu]"},
+  "Ld": {"fr": "inductance de lissage [pu]", "en": "smoothing inductance [pu]"},
+  "tphi": {"fr": "tangente du dephasage, recalee au point de fonctionnement", "en": "tangent of the phase shift, set at the operating point"},
+  "wb": {"fr": "pulsation de base du reseau, 2.pi.f0 [rad/s]", "en": "base angular frequency of the network, 2.pi.f0 [rad/s]"},
+  "eps_v": {"fr": "lissage de la conduction (rayon du raccord) [pu]", "en": "conduction smoothing (corner radius) [pu]"},
+  "idc": {"fr": "courant continu du pont [pu]", "en": "bridge DC current [pu]"},
+  "id_t": {"fr": "courant injecte au bus (cote t), axe D, pu base reseau", "en": "current injected into the bus (side t), D axis, pu network base"},
+  "iq_t": {"fr": "courant injecte au bus (cote t), axe Q, pu base reseau", "en": "current injected into the bus (side t), Q axis, pu network base"},
+  "i_dc": {"fr": "courant injecte au noeud continu [pu]", "en": "current injected into the DC node [pu]"},
+  "p": {"fr": "puissance active (mesure) [pu]", "en": "active power (measurement) [pu]"},
+  "q": {"fr": "puissance reactive (mesure) [pu]", "en": "reactive power (measurement) [pu]"},
+  "vr": {"fr": "tension redressee [pu]", "en": "rectified voltage [pu]"},
+  "idc_out": {"fr": "courant continu (mesure) [pu]", "en": "DC current (measurement) [pu]"}
+ }
+}
